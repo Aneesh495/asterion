@@ -11,12 +11,23 @@ def prediction_metrics(energy, force, target_energy, target_force, pointers):
         raise ContractError("metric axes mismatch")
     if not all(np.isfinite(x).all() for x in (energy, force, target_energy, target_force)):
         raise ContractError("nonfinite prediction metrics")
+    pointers = np.asarray(pointers)
+    if (
+        pointers.ndim != 1
+        or pointers.dtype.kind not in "iu"
+        or len(pointers) != len(energy) + 1
+        or len(pointers) < 2
+        or pointers[0] != 0
+        or pointers[-1] != len(force)
+        or np.any(np.diff(pointers) <= 0)
+    ):
+        # Pointers that stop short of the atom axis would silently drop atoms from the force MAE
+        # while the RMSE still counts them; empty segments would average to NaN.
+        raise ContractError("metric denominators require nonempty geometry units")
     error = force - target_force
     per_geometry = np.array(
         [np.abs(error[a:b]).mean() for a, b in zip(pointers[:-1], pointers[1:])]
     )
-    if not len(per_geometry) or len(per_geometry) != len(energy):
-        raise ContractError("metric denominators require nonempty geometry units")
     return {
         "energy_mae_eV": float(np.abs(energy - target_energy).mean()),
         "energy_rmse_eV": float(np.sqrt(np.mean((energy - target_energy) ** 2))),
