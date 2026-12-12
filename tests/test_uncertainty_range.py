@@ -3,7 +3,11 @@ import pytest
 
 from asterion.contracts.errors import ContractError
 from asterion.uncertainty.committee import Calibration
-from asterion.uncertainty.moments import member_statistics, scaled_moments
+from asterion.uncertainty.moments import (
+    conformal_parameters,
+    member_statistics,
+    scaled_moments,
+)
 
 
 def calibration(multiplier=1, floor=1e-8):
@@ -98,3 +102,28 @@ def test_calibration_median_of_large_scores_remains_finite():
 
 def test_zero_error_bound_stays_available_at_large_finite_disagreement():
     np.testing.assert_array_equal(calibration(multiplier=0).bounds(np.array([1.7e308])), [0])
+
+
+def test_conformal_rank_uses_finite_sample_quantile():
+    scores = np.ones(19)
+    errors = np.arange(1.0, 20.0)
+    # ceil((19 + 1) * 0.9) = 18, so the 18th smallest ratio is the multiplier.
+    assert conformal_parameters(scores, errors, 0.1)[0] == 18.0
+    assert conformal_parameters(scores, errors, 0.05)[0] == 19.0
+
+
+def test_conformal_refuses_coverage_the_calibration_set_cannot_certify():
+    # With 10 geometries the largest ratio only certifies 10/11 coverage, not 95 percent.
+    with pytest.raises(ContractError, match="at least 19 are required"):
+        conformal_parameters(np.ones(10), np.arange(1.0, 11.0), 0.05)
+
+
+def test_calibration_fit_rejects_undersized_set_for_tight_alpha():
+    with pytest.raises(ContractError, match="cannot certify"):
+        Calibration.fit(
+            np.ones(10),
+            np.arange(1.0, 11.0),
+            0.05,
+            ("member1", "member2", "member3"),
+            tuple(f"geometry:{i}" for i in range(10)),
+        )
