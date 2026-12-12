@@ -61,5 +61,13 @@ def conformal_parameters(scores, errors, alpha):
             ratios = errors / np.maximum(scores, floor)
     except FloatingPointError as error:
         raise ContractError("calibration ratio exceeds finite physical output range") from error
-    rank = min(len(ratios), int(np.ceil((len(ratios) + 1) * (1 - alpha))))
+    # Split-conformal coverage of 1 - alpha needs the ceil((n + 1)(1 - alpha))-th ratio. When that
+    # rank exceeds n, no finite multiplier carries the guarantee, so refuse rather than fall back
+    # to the largest ratio (which only guarantees n / (n + 1) coverage).
+    rank = int(np.ceil((len(ratios) + 1) * (1 - alpha)))
+    if rank > len(ratios):
+        raise ContractError(
+            f"{len(ratios)} calibration geometries cannot certify {1 - alpha:.0%} coverage; "
+            f"at least {int(np.ceil((1 - alpha) / alpha))} are required"
+        )
     return float(np.sort(ratios)[rank - 1]), floor
