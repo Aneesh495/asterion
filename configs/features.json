@@ -367,6 +367,7 @@
       ],
       "tests": [
         "tests/test_block_intervals.py",
+        "tests/test_prediction_metrics.py",
         "tests/test_training_artifacts.py"
       ],
       "stages": [
