@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -48,11 +49,19 @@ def write_json(path: Path, value):
     atomic_bytes(path, canonical(value) + b"\n")
 
 
+def _finite_json_float(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise IntegrityError(f"nonfinite JSON number {text}")
+    return value
+
+
 def read_json(path: Path):
     if path.stat().st_size > 64 * 1024 * 1024:
         raise IntegrityError("JSON artifact exceeds safety bound")
     return json.loads(
-        path.read_text(),
+        path.read_text(encoding="utf-8"),
+        parse_float=_finite_json_float,
         parse_constant=lambda x: (_ for _ in ()).throw(
             IntegrityError(f"nonfinite JSON constant {x}")
         ),
@@ -63,13 +72,14 @@ def read_json_lines(path: Path, maximum_rows=100000, maximum_bytes=256 * 1024**2
     if path.stat().st_size > maximum_bytes:
         raise IntegrityError("line journal exceeds file budget")
     values: list[dict] = []
-    with path.open() as stream:
+    with path.open(encoding="utf-8") as stream:
         while line := stream.readline(16385):
             if len(line) > 16384 or len(values) >= maximum_rows:
                 raise IntegrityError("line journal exceeds row budget")
             try:
                 value = json.loads(
                     line,
+                    parse_float=_finite_json_float,
                     parse_constant=lambda x: (_ for _ in ()).throw(
                         IntegrityError(f"nonfinite journal constant {x}")
                     ),
