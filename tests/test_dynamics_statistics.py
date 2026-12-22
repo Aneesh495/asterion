@@ -160,8 +160,10 @@ def test_valid_frames_cannot_relax_their_force_domain_after_execution(path_stati
 def test_json_exponent_overflow_cannot_disable_a_validity_limit(path_statistics):
     directory, _ = path_statistics
     path = directory / "trajectory.json"
-    path.write_text(path.read_text().replace('"maximum_force":100.0', '"maximum_force":1e309'))
-    with pytest.raises(IntegrityError, match="nonfinite or nonpositive"):
+    text = path.read_text()
+    assert '"maximum_force":100.0' in text
+    path.write_text(text.replace('"maximum_force":100.0', '"maximum_force":1e309'))
+    with pytest.raises(IntegrityError, match="nonfinite JSON number 1e309"):
         replay_trajectory(directory)
 
 
@@ -171,8 +173,10 @@ def test_json_exponent_overflow_cannot_hide_nonfinite_thermostat_arithmetic(path
     record = read_json(path)
     record["config"]["temperature_K"] = 1
     write_json(path, record)
-    path.write_text(path.read_text().replace('"temperature_K":1,', '"temperature_K":1e309,'))
-    with pytest.raises(IntegrityError, match="stochastic configuration"):
+    text = path.read_text()
+    assert '"temperature_K":1,' in text
+    path.write_text(text.replace('"temperature_K":1,', '"temperature_K":1e309,'))
+    with pytest.raises(IntegrityError, match="nonfinite JSON number 1e309"):
         replay_trajectory(directory)
 
 
