@@ -1,4 +1,5 @@
 """JSON evidence readers must reject float values that cannot be finite."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,7 +15,7 @@ class JsonNumericTests(unittest.TestCase):
             for reader in (read_json, read_json_lines):
                 for value in ("1e309", "-1e309", "NaN", "Infinity"):
                     with self.subTest(reader=reader.__name__, value=value):
-                        path.write_text('{"sample":{"metric":' + value + '}}\n')
+                        path.write_text('{"sample":{"metric":' + value + "}}\n")
                         with self.assertRaises(IntegrityError):
                             reader(path)
 
