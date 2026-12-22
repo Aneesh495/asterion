@@ -8,7 +8,7 @@ from asterion.artifacts.io import read_json, read_json_lines
 from asterion.contracts.errors import IntegrityError
 
 
-class JsonNumericTests(unittest.TestCase):
+class TestJsonNumeric(unittest.TestCase):
     def test_overflowing_exponents_are_not_valid_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "evidence.json"
