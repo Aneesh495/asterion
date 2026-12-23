@@ -56,12 +56,22 @@ def _finite_json_float(text: str) -> float:
     return value
 
 
+def _unique_json_fields(items):
+    result = {}
+    for key, value in items:
+        if key in result:
+            raise IntegrityError(f"duplicate JSON field {key!r}")
+        result[key] = value
+    return result
+
+
 def read_json(path: Path):
     if path.stat().st_size > 64 * 1024 * 1024:
         raise IntegrityError("JSON artifact exceeds safety bound")
     return json.loads(
         path.read_text(encoding="utf-8"),
         parse_float=_finite_json_float,
+        object_pairs_hook=_unique_json_fields,
         parse_constant=lambda x: (_ for _ in ()).throw(
             IntegrityError(f"nonfinite JSON constant {x}")
         ),
@@ -80,6 +90,7 @@ def read_json_lines(path: Path, maximum_rows=100000, maximum_bytes=256 * 1024**2
                 value = json.loads(
                     line,
                     parse_float=_finite_json_float,
+                    object_pairs_hook=_unique_json_fields,
                     parse_constant=lambda x: (_ for _ in ()).throw(
                         IntegrityError(f"nonfinite journal constant {x}")
                     ),
