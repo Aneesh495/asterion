@@ -19,6 +19,16 @@ class TestJsonNumeric(unittest.TestCase):
                         with self.assertRaises(IntegrityError):
                             reader(path)
 
+    def test_duplicate_fields_cannot_override_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "evidence.json"
+            for reader in (read_json, read_json_lines):
+                for data in ('{"pass":false,"pass":true}', '{"a":{"n":1,"n":2}}'):
+                    with self.subTest(reader=reader.__name__, data=data):
+                        path.write_text(data + "\n")
+                        with self.assertRaisesRegex(IntegrityError, "duplicate"):
+                            reader(path)
+
     def test_finite_exponents_and_integer_counts_are_preserved(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "evidence.json"
