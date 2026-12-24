@@ -3,7 +3,13 @@ import pytest
 
 from asterion.artifacts.io import atomic_npz, file_hash, read_json, write_json
 from asterion.contracts.errors import ContractError, IntegrityError
-from asterion.contracts.units import kinetic_energy, masses, temperature, thermal_velocities
+from asterion.contracts.units import (
+    KINETIC_ENERGY,
+    kinetic_energy,
+    masses,
+    temperature,
+    thermal_velocities,
+)
 from asterion.dynamics.analytic import Harmonic
 from asterion.dynamics.detectors import ValidityPolicy
 from asterion.dynamics.integrator import SimulationConfig, simulate
@@ -87,6 +93,18 @@ def test_kinetic_energy_rejects_matrix_mass_axis():
 def test_kinetic_energy_rejects_nonfinite_velocity():
     with pytest.raises(ContractError, match="velocities"):
         kinetic_energy(np.array([[float("inf"), 0.0, 0.0]]), np.ones(1))
+
+
+def test_kinetic_energy_integer_inputs_do_not_wrap():
+    velocity = np.array([[2**32, 0, 0]], dtype=np.int64)
+    expected = KINETIC_ENERGY * float(2**32) ** 2
+    actual = kinetic_energy(velocity, np.array([2], dtype=np.int64))
+    np.testing.assert_allclose(actual, expected, rtol=1e-14)
+
+
+def test_kinetic_energy_rejects_unrepresentable_energy():
+    with np.errstate(over="ignore"), pytest.raises(ContractError):
+        kinetic_energy(np.array([[1e200, 0, 0]]), np.ones(1))
 
 
 def test_thermal_initialization_has_exact_zero_velocity_at_zero_temperature():
