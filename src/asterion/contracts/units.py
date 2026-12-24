@@ -44,7 +44,14 @@ def kinetic_energy(velocity: np.ndarray, mass: np.ndarray) -> float:
         raise ContractError("velocity must have shape [atoms,3]")
     if not np.isfinite(velocity).all():
         raise ContractError("finite physical velocities required")
-    return float(0.5 * KINETIC_ENERGY * np.sum(mass[:, None] * velocity**2))
+    # Convert integer arrays before multiplying or squaring, so NumPy cannot
+    # wrap intermediate arithmetic in the input dtype.
+    with np.errstate(over="ignore", invalid="ignore"):
+        v64, m64 = np.asarray(velocity, dtype=np.float64), np.asarray(mass, dtype=np.float64)
+        energy = float(0.5 * KINETIC_ENERGY * np.sum(m64[:, None] * v64**2))
+    if not np.isfinite(energy):
+        raise ContractError("finite representable kinetic energy required")
+    return energy
 
 
 def temperature(velocity: np.ndarray, mass: np.ndarray, removed_dof: int = 3) -> float:
