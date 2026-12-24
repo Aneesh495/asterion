@@ -2,7 +2,9 @@ import hashlib
 import json
 import math
 import os
+import stat
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -65,11 +67,31 @@ def _unique_json_fields(items):
     return result
 
 
+@contextmanager
+def _regular_evidence(path: Path, maximum_bytes: int):
+    # Open nonblocking before checking the descriptor, so a FIFO replacement
+    # cannot hang the reader between a path stat and open.
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise IntegrityError("evidence must be a regular file")
+        if info.st_size > maximum_bytes:
+            raise IntegrityError("evidence exceeds file budget")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            yield stream
+    finally:
+        os.close(fd)
+
+
 def read_json(path: Path):
-    if path.stat().st_size > 64 * 1024 * 1024:
+    maximum = 64 * 1024 * 1024
+    with _regular_evidence(path, maximum) as stream:
+        data = stream.read(maximum + 1)
+    if len(data) > maximum:
         raise IntegrityError("JSON artifact exceeds safety bound")
     return json.loads(
-        path.read_text(encoding="utf-8"),
+        data.decode("utf-8"),
         parse_float=_finite_json_float,
         object_pairs_hook=_unique_json_fields,
         parse_constant=lambda x: (_ for _ in ()).throw(
@@ -79,16 +101,18 @@ def read_json(path: Path):
 
 
 def read_json_lines(path: Path, maximum_rows=100000, maximum_bytes=256 * 1024**2):
-    if path.stat().st_size > maximum_bytes:
-        raise IntegrityError("line journal exceeds file budget")
     values: list[dict] = []
-    with path.open(encoding="utf-8") as stream:
+    consumed = 0
+    with _regular_evidence(path, maximum_bytes) as stream:
         while line := stream.readline(16385):
+            consumed += len(line)
+            if consumed > maximum_bytes:
+                raise IntegrityError("line journal exceeds file budget")
             if len(line) > 16384 or len(values) >= maximum_rows:
                 raise IntegrityError("line journal exceeds row budget")
             try:
                 value = json.loads(
-                    line,
+                    line.decode("utf-8"),
                     parse_float=_finite_json_float,
                     object_pairs_hook=_unique_json_fields,
                     parse_constant=lambda x: (_ for _ in ()).throw(
