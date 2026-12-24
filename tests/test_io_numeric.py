@@ -1,6 +1,9 @@
 """JSON evidence readers must reject float values that cannot be finite."""
 
 import tempfile
+import subprocess
+import os
+import sys
 import unittest
 from pathlib import Path
 
@@ -36,3 +39,20 @@ class TestJsonNumeric(unittest.TestCase):
             expected = {"metric": 1.25e-8, "count": 9007199254740993}
             self.assertEqual(read_json(path), expected)
             self.assertEqual(read_json_lines(path), [expected])
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX FIFO required")
+    def test_evidence_readers_reject_fifo_without_waiting_for_writer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fifo"
+            os.mkfifo(path)
+            for reader in ("read_json", "read_json_lines"):
+                code = (
+                    "from pathlib import Path; from asterion.artifacts.io import " + reader +
+                    "\nfrom asterion.contracts.errors import IntegrityError"
+                    "\ntry: " + reader + "(Path(" + repr(str(path)) + "))"
+                    "\nexcept IntegrityError: pass"
+                    "\nelse: raise AssertionError('FIFO accepted')"
+                )
+                with self.subTest(reader=reader):
+                    completed = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=3)
+                    self.assertEqual(completed.returncode, 0, completed.stderr.decode())
