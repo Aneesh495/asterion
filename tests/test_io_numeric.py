@@ -47,12 +47,14 @@ class TestJsonNumeric(unittest.TestCase):
             os.mkfifo(path)
             for reader in ("read_json", "read_json_lines"):
                 code = (
-                    "from pathlib import Path; from asterion.artifacts.io import " + reader +
+                    f"from pathlib import Path; from asterion.artifacts.io import {reader}"
                     "\nfrom asterion.contracts.errors import IntegrityError"
-                    "\ntry: " + reader + "(Path(" + repr(str(path)) + "))"
+                    f"\ntry: {reader}(Path({str(path)!r}))"
                     "\nexcept IntegrityError: pass"
                     "\nelse: raise AssertionError('FIFO accepted')"
                 )
                 with self.subTest(reader=reader):
-                    completed = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=3)
+                    completed = subprocess.run(
+                        [sys.executable, "-c", code], capture_output=True, timeout=3
+                    )
                     self.assertEqual(completed.returncode, 0, completed.stderr.decode())
