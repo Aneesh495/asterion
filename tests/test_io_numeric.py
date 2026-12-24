@@ -1,9 +1,9 @@
 """JSON evidence readers must reject float values that cannot be finite."""
 
-import tempfile
-import subprocess
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
