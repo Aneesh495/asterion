@@ -7,7 +7,13 @@ from asterion.contracts.errors import ContractError
 def prediction_metrics(energy, force, target_energy, target_force, pointers):
     energy, force = np.asarray(energy), np.asarray(force)
     target_energy, target_force = np.asarray(target_energy), np.asarray(target_force)
-    if energy.shape != target_energy.shape or force.shape != target_force.shape:
+    if (
+        energy.ndim != 1
+        or force.ndim != 2
+        or force.shape[1] != 3
+        or energy.shape != target_energy.shape
+        or force.shape != target_force.shape
+    ):
         raise ContractError("metric axes mismatch")
     if not all(np.isfinite(x).all() for x in (energy, force, target_energy, target_force)):
         raise ContractError("nonfinite prediction metrics")
@@ -19,10 +25,11 @@ def prediction_metrics(energy, force, target_energy, target_force, pointers):
         or len(pointers) < 2
         or pointers[0] != 0
         or pointers[-1] != len(force)
-        or np.any(np.diff(pointers) <= 0)
+        or np.any(pointers[1:] <= pointers[:-1])
     ):
         # Pointers that stop short of the atom axis would silently drop atoms from the force MAE
         # while the RMSE still counts them; empty segments would average to NaN.
+        # Compare adjacent endpoints directly: unsigned differences can wrap.
         raise ContractError("metric denominators require nonempty geometry units")
     error = force - target_force
     per_geometry = np.array(
