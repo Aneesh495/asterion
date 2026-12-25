@@ -9,7 +9,7 @@ from asterion.contracts.errors import ContractError
 from asterion.evaluation.metrics import prediction_metrics
 
 
-class PredictionMetricAxes(unittest.TestCase):
+class TestPredictionMetricAxes(unittest.TestCase):
     def test_unsigned_descending_pointer_is_not_a_partition(self):
         energy = np.zeros(3)
         force = np.zeros((9, 3))
