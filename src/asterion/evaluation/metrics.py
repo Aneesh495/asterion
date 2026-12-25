@@ -4,6 +4,18 @@ from scipy.stats import spearmanr
 from asterion.contracts.errors import ContractError
 
 
+def _scaled_absolute_mean(error, *, rms=False):
+    """Evaluate a nonnegative average without squaring or summing its physical scale."""
+    magnitude = np.abs(error)
+    scale = magnitude.max()
+    if scale == 0:
+        return 0.0
+    with np.errstate(under="ignore"):
+        unit = magnitude / scale
+        average = np.sqrt(np.mean(unit**2)) if rms else unit.mean()
+    return float(scale * average)
+
+
 def prediction_metrics(energy, force, target_energy, target_force, pointers):
     energy, force = np.asarray(energy), np.asarray(force)
     target_energy, target_force = np.asarray(target_energy), np.asarray(target_force)
@@ -31,15 +43,21 @@ def prediction_metrics(energy, force, target_energy, target_force, pointers):
         # while the RMSE still counts them; empty segments would average to NaN.
         # Compare adjacent endpoints directly: unsigned differences can wrap.
         raise ContractError("metric denominators require nonempty geometry units")
-    error = force - target_force
+    # Promote before subtraction so float32 and integer arithmetic do not truncate residuals.
+    dtype = np.result_type(energy, force, target_energy, target_force, np.float64)
+    with np.errstate(over="ignore", invalid="ignore"):
+        energy_error = energy.astype(dtype) - target_energy.astype(dtype)
+        error = force.astype(dtype) - target_force.astype(dtype)
+    if not np.isfinite(energy_error).all() or not np.isfinite(error).all():
+        raise ContractError("nonfinite prediction residuals")
     per_geometry = np.array(
-        [np.abs(error[a:b]).mean() for a, b in zip(pointers[:-1], pointers[1:])]
+        [_scaled_absolute_mean(error[a:b]) for a, b in zip(pointers[:-1], pointers[1:])]
     )
     return {
-        "energy_mae_eV": float(np.abs(energy - target_energy).mean()),
-        "energy_rmse_eV": float(np.sqrt(np.mean((energy - target_energy) ** 2))),
-        "force_mae_eV_angstrom": float(per_geometry.mean()),
-        "force_rmse_eV_angstrom": float(np.sqrt(np.mean(error**2))),
+        "energy_mae_eV": _scaled_absolute_mean(energy_error),
+        "energy_rmse_eV": _scaled_absolute_mean(energy_error, rms=True),
+        "force_mae_eV_angstrom": _scaled_absolute_mean(per_geometry),
+        "force_rmse_eV_angstrom": _scaled_absolute_mean(error, rms=True),
         "geometry_force_mae": per_geometry.tolist(),
         "geometries": len(energy),
         "atoms": len(force),

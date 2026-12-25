@@ -38,3 +38,23 @@ class TestPredictionMetricAxes(unittest.TestCase):
             with self.subTest(energy=energy.shape, force=force.shape):
                 with self.assertRaisesRegex(ContractError, "metric axes mismatch"):
                     prediction_metrics(energy, force, energy, force, [0, 3])
+
+    def test_finite_metric_magnitudes_survive_square_and_sum_range(self):
+        for scale in (1e-250, 1.0, 1e250, 1e308):
+            with self.subTest(scale=scale), np.errstate(all="raise"):
+                energy = np.array([scale, scale])
+                force = np.array([[scale, 0.0, 0.0], [scale, scale, 0.0]])
+                target_energy, target_force = np.zeros(2), np.zeros((2, 3))
+                result = prediction_metrics(energy, force, target_energy, target_force, [0, 1, 2])
+                self.assertAlmostEqual(result["energy_rmse_eV"] / scale, 1.0)
+                self.assertAlmostEqual(result["energy_mae_eV"] / scale, 1.0)
+                self.assertAlmostEqual(result["force_rmse_eV_angstrom"] / scale, np.sqrt(0.5))
+                self.assertAlmostEqual(result["force_mae_eV_angstrom"] / scale, 0.5)
+
+    def test_promotes_integer_residuals_before_subtraction(self):
+        energy = np.array([0], dtype=np.uint8)
+        force = np.zeros((1, 3), dtype=np.uint8)
+        target = np.array([200], dtype=np.uint8)
+        result = prediction_metrics(energy, force, target, force + 200, [0, 1])
+        self.assertEqual(result["energy_rmse_eV"], 200.0)
+        self.assertEqual(result["force_mae_eV_angstrom"], 200.0)
