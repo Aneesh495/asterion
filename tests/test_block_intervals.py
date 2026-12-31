@@ -98,10 +98,9 @@ def test_block_interval_matches_direct_repeated_geometry_oracle():
     unique = np.unique(blocks)
     draws = np.random.default_rng(seed).integers(0, len(unique), size=(repetitions, len(unique)))
     difference = first - second
-    samples = [
-        np.concatenate([difference[blocks == unique[i]] for i in row]).mean()
-        for row in draws
-    ]
+    samples = []
+    for row in draws:
+        samples.append(np.concatenate([difference[blocks == unique[i]] for i in row]).mean())
     result = paired_block_interval(first, second, blocks, seed, repetitions)
     np.testing.assert_allclose(
         [result["mean_improvement"], result["lower_95"], result["upper_95"]],
