@@ -70,3 +70,54 @@ def test_block_interval_rejects_zero_repetitions():
 def test_block_interval_rejects_atom_matrix_as_geometry_axis():
     with pytest.raises(ContractError, match="one-dimensional"):
         paired_block_interval(np.ones((2, 3)), np.zeros((2, 3)), np.ones((2, 3)))
+
+
+def test_unsigned_differences_do_not_wrap_at_large_offsets():
+    first = np.array([2**63 + 1, 2**63 + 3], dtype=np.uint64)
+    second = np.array([2**63 + 2, 2**63 + 4], dtype=np.uint64)
+    result = paired_block_interval(first, second, [0, 1], repetitions=20)
+    assert result["mean_improvement"] == -1.0
+    assert result["lower_95"] == result["upper_95"] == -1.0
+
+
+def test_large_finite_improvement_does_not_overflow_block_sums():
+    result = paired_block_interval(
+        [1e308, 1e308, 1e308, 1e308], [0.0] * 4, [0, 0, 1, 1], repetitions=40
+    )
+    assert result["mean_improvement"] == 1e308
+    assert result["lower_95"] == result["upper_95"] == 1e308
+
+
+def test_block_interval_matches_direct_repeated_geometry_oracle():
+    rng = np.random.default_rng(764)
+    blocks = rng.integers(0, 19, size=257)
+    first = rng.normal(size=len(blocks))
+    second = rng.normal(size=len(blocks))
+    repetitions = 127
+    seed = 91
+    unique = np.unique(blocks)
+    draws = np.random.default_rng(seed).integers(0, len(unique), size=(repetitions, len(unique)))
+    difference = first - second
+    samples = []
+    for row in draws:
+        samples.append(np.concatenate([difference[blocks == unique[i]] for i in row]).mean())
+    result = paired_block_interval(first, second, blocks, seed, repetitions)
+    np.testing.assert_allclose(
+        [result["mean_improvement"], result["lower_95"], result["upper_95"]],
+        [difference.mean(), *np.quantile(samples, [0.025, 0.975])],
+        rtol=1e-13,
+        atol=1e-15,
+    )
+
+
+def test_large_block_population_keeps_seeded_resampling_reproducible():
+    first = np.arange(513, dtype=float)
+    second = np.zeros_like(first)
+    blocks = np.arange(len(first))
+    result = paired_block_interval(first, second, blocks, seed=7, repetitions=2001)
+    indices = np.random.default_rng(7).integers(0, len(first), size=(2001, len(first)))
+    np.testing.assert_allclose(
+        [result["lower_95"], result["upper_95"]],
+        np.quantile(first[indices].mean(axis=1), [0.025, 0.975]),
+        rtol=1e-13,
+    )
