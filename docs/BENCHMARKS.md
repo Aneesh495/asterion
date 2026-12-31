@@ -91,3 +91,27 @@ five-second sample intervals. It retains elapsed time, completed finite energy-p
 and measured peak RSS. A running or interrupted record cannot replace the completed stress
 artifact. Successful completion must agree exactly with the final progress record. Retained
 partial identities require an owned new attempt; they are never silently overwritten.
+
+
+## Paired temporal-block uncertainty arithmetic
+
+Each geometry contributes the difference between the two matched errors. The block
+bootstrap draws the declared temporal blocks with replacement, preserving block sizes
+in each resample. Grouping once gives the count and signed residual sum for each
+block, rather than rescanning all observations for each block. The resampled mean is
+the sum of selected block totals divided by the sum of selected block counts.
+This is geometry-weighted, not an equal-weight mean of block means.
+
+Integer input differences are computed before conversion to floating point. When the
+largest possible block-weighted sum could overflow, residuals are normalized by
+their maximum magnitude and restored after calculating the mean and interval.
+Nonrepresentable individual residuals are rejected. Seeded draws are generated in
+bounded chunks; exact quantiles still retain one scalar per repetition. Grouping
+cost is O(N log N) for N observations using the unique-index mapping, plus O(RB)
+resampled operations for R repetitions and B blocks; temporary index storage is
+bounded by the chunk size, except an individual row of B indices.
+
+The native Python tests compare against explicitly repeated geometry arrays and
+exercise large finite residuals and unsigned differences. These checks establish
+the estimator's numerical contract, not independent temporal blocks, improved
+training accuracy or posterior convergence.

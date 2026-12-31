@@ -71,29 +71,54 @@ def paired_block_interval(first, second, blocks, seed=491, repetitions=2000):
         raise ContractError("paired block comparison requires matched nonempty units")
     if (
         first.ndim != 1
+        or first.dtype.kind not in "fiu"
+        or second.dtype.kind not in "fiu"
         or not np.isfinite(first).all()
         or not np.isfinite(second).all()
+        or isinstance(repetitions, (bool, np.bool_))
+        or not isinstance(repetitions, (int, np.integer))
         or repetitions < 1
     ):
         raise ContractError(
-            "finite one-dimensional paired errors and positive repetitions required"
+            "finite one-dimensional paired errors and positive integer repetitions required"
         )
     if blocks.dtype.kind in "fiu" and not np.isfinite(blocks).all():
         raise ContractError("nonfinite temporal block identities")
-    unique = np.unique(blocks)
+    unique, inverse = np.unique(blocks, return_inverse=True)
     if len(unique) < 2:
         raise ContractError("uncertainty requires >=2 independent declared blocks")
-    totals = np.array(
-        [(first[blocks == block] - second[blocks == block]).sum() for block in unique]
-    )
-    counts = np.array([(blocks == block).sum() for block in unique])
+
+    # Integer subtraction before conversion preserves small differences near 2**64.
+    if first.dtype.kind in "iu" and second.dtype.kind in "iu":
+        difference = np.array([int(a) - int(b) for a, b in zip(first, second)], dtype=float)
+    else:
+        with np.errstate(over="ignore", invalid="ignore"):
+            difference = first.astype(float) - second.astype(float)
+    if not np.isfinite(difference).all():
+        raise ContractError("nonfinite paired residuals")
+
+    # A resample can contain every geometry of the largest block B times.
+    # Normalize only when that accumulation could overflow; retain the ordinary
+    # unscaled arithmetic and point estimate for well-scaled inputs.
+    scale = float(np.max(np.abs(difference)))
+    counts = np.bincount(inverse, minlength=len(unique))
+    worst_count = int(counts.max()) * len(unique)
+    if scale <= np.finfo(float).max / max(len(difference), worst_count):
+        scale = 1.0
+    totals = np.bincount(inverse, weights=difference / scale, minlength=len(unique))
+
     rng = np.random.default_rng(seed)
-    indices = rng.integers(0, len(unique), size=(repetitions, len(unique)))
-    samples = totals[indices].sum(1) / counts[indices].sum(1)
+    samples = np.empty(repetitions, dtype=float)
+    chunk = max(1, 1_000_000 // len(unique))
+    for start in range(0, repetitions, chunk):
+        stop = min(start + chunk, repetitions)
+        indices = rng.integers(0, len(unique), size=(stop - start, len(unique)))
+        samples[start:stop] = totals[indices].sum(1) / counts[indices].sum(1)
+    quantiles = np.quantile(samples, [0.025, 0.975])
     return {
-        "mean_improvement": float((first - second).mean()),
-        "lower_95": float(np.quantile(samples, 0.025)),
-        "upper_95": float(np.quantile(samples, 0.975)),
+        "mean_improvement": float((difference / scale).mean() * scale),
+        "lower_95": float(quantiles[0] * scale),
+        "upper_95": float(quantiles[1] * scale),
         "blocks": len(unique),
         "repetitions": repetitions,
         "seed": seed,
