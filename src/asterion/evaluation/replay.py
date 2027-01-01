@@ -186,11 +186,11 @@ def replay_trajectory(directory: Path, tolerance=1e-9):
             if not np.array_equal(a["noise"][i + 1], rng.normal(size=(atoms, 3))):
                 raise IntegrityError("NVT noise does not match the declared seeded Gaussian stream")
             first_velocity = a["velocities"][i] + 0.5 * dt * acceleration[i]
-            decay = np.exp(-config["friction_per_fs"] * dt)
+            gamma_dt = config["friction_per_fs"] * dt
+            decay = np.exp(-gamma_dt)
+            variance = -np.expm1(-2.0 * gamma_dt)
             # Convert thermal SI velocities into angstrom/fs independently.
-            noise_scale = (
-                np.sqrt((1 - decay**2) * 1.380649e-23 * config["temperature_K"] / mass_kg) / 1e5
-            )
+            noise_scale = np.sqrt(variance * 1.380649e-23 * config["temperature_K"] / mass_kg) / 1e5
             middle_velocity = decay * first_velocity + noise_scale[:, None] * a["noise"][i + 1]
             expected_position = a["positions"][i] + 0.5 * dt * (first_velocity + middle_velocity)
             expected_velocity = middle_velocity + 0.5 * dt * acceleration[i + 1]
@@ -221,8 +221,10 @@ def replay_trajectory(directory: Path, tolerance=1e-9):
             )
         else:
             first = a["velocities"][-1] + 0.5 * dt * acceleration[-1]
-            decay = np.exp(-config["friction_per_fs"] * dt)
-            scale = np.sqrt((1 - decay**2) * 1.380649e-23 * config["temperature_K"] / mass_kg) / 1e5
+            gamma_dt = config["friction_per_fs"] * dt
+            decay = np.exp(-gamma_dt)
+            variance = -np.expm1(-2.0 * gamma_dt)
+            scale = np.sqrt(variance * 1.380649e-23 * config["temperature_K"] / mass_kg) / 1e5
             noisy = decay * first + scale[:, None] * rng.normal(size=(atoms, 3))
             expected = a["positions"][-1] + 0.5 * dt * (first + noisy)
         if attempted.shape != expected.shape or not np.allclose(
