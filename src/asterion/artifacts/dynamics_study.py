@@ -1,5 +1,7 @@
 """Derive finite-path structural reports and bind every learned study to retained inputs."""
 
+import math
+
 import numpy as np
 
 from asterion.artifacts.io import file_hash, read_json, safe_member
@@ -54,6 +56,91 @@ def _verify_bond_moments(row, distances):
         require(row["sample_std_angstrom"] is None, "single bond sample invents variation")
 
 
+def _agree_temperature_moment(actual, expected, message):
+    require(
+        isinstance(actual, (int, float, np.integer, np.floating))
+        and not isinstance(actual, (bool, np.bool_))
+        and math.isfinite(actual),
+        message,
+    )
+    # Compare in physical units with a relative or bounded representational
+    # tolerance, never a fixed absolute floor that hides a tiny nonzero value.
+    tolerance = min(abs(expected) * 0.25, 2 * math.ulp(expected))
+    require(math.isclose(actual, expected, rel_tol=1e-9, abs_tol=tolerance), message)
+
+
+def _verify_temperature_diagnostics(saved, values):
+    require(
+        values.ndim == 1 and len(values) and np.isfinite(values).all(),
+        "invalid retained temperature series",
+    )
+    n = len(values)
+    peak_index = int(np.argmax(np.abs(values)))
+    scale = abs(float(values[peak_index]))
+    scaled = values / scale if scale else values
+    mean = scale * (math.fsum(scaled) / n)
+    _agree_temperature_moment(saved["temperature_mean_K"], mean, "false time-averaged temperature")
+
+    # A separate reference anchors at the largest-magnitude sample and uses
+    # compensated scalar sums before the overlap-specific vector dot products.
+    with np.errstate(over="ignore"):
+        residuals = values - values[peak_index]
+    factor = 1.0
+    if not np.isfinite(residuals).all():
+        residuals = scaled - scaled[peak_index]
+        factor = scale
+    spread = float(np.max(np.abs(residuals)))
+    bounded = residuals / spread if spread else residuals
+    centered = bounded - math.fsum(bounded) / n
+    m2 = math.fsum(float(x) ** 2 for x in centered)
+    if n > 1:
+        expected = factor * (spread * math.sqrt(m2 / (n - 1)))
+        require(math.isfinite(expected), "temperature variation exceeds finite range")
+        _agree_temperature_moment(
+            saved["temperature_sample_std_K"], expected, "false temperature variation"
+        )
+    else:
+        require(
+            saved["temperature_sample_std_K"] is None, "single frame invents temperature variation"
+        )
+
+    correlation = saved["temperature_correlation"]
+    if m2 == 0 or n < 4:
+        require(
+            correlation["available"] is False
+            and correlation["reason"] == "constant-or-short-series"
+            and correlation["lags"] == []
+            and correlation["correlation"] == []
+            and correlation["integrated_time_steps"] is None,
+            "constant or short path invents temperature correlation",
+        )
+        return
+    lags = list(range(min(200, n // 2) + 1))
+    variance = m2 / n
+    ratios = []
+    for lag in lags:
+        product = float(np.dot(centered[: n - lag], centered[lag:]))
+        ratios.append(product / ((n - lag) * variance))
+    require(
+        correlation["available"] is True
+        and correlation["reason"] is None
+        and correlation["lags"] == lags
+        and len(correlation["correlation"]) == len(lags),
+        "temperature correlation lag population changed",
+    )
+    agree(correlation["correlation"], ratios, "temperature time-correlation trace changed")
+    positive = 0.0
+    for value in ratios[1:]:
+        if value <= 0:
+            break
+        positive += value
+    agree(
+        correlation["integrated_time_steps"],
+        max(1.0, 1 + 2 * positive),
+        "false integrated correlation time",
+    )
+
+
 def verify_statistics(directory, saved, replay):
     metadata = read_json(directory / "trajectory.json")
     require(
@@ -86,46 +173,7 @@ def verify_statistics(directory, saved, replay):
     require(
         saved["sample_frames"] == len(t), "structural statistics include missing or repeated frames"
     )
-    agree(saved["temperature_mean_K"], np.sum(t) / len(t), "false time-averaged temperature")
-    if len(t) > 1:
-        agree(
-            saved["temperature_sample_std_K"],
-            np.sqrt(np.sum((t - np.sum(t) / len(t)) ** 2) / (len(t) - 1)),
-            "false temperature variation",
-        )
-    else:
-        require(
-            saved["temperature_sample_std_K"] is None, "single frame invents temperature variation"
-        )
-    correlation = saved["temperature_correlation"]
-    centered = t - np.sum(t) / len(t)
-    variance = np.dot(centered, centered) / len(t)
-    if variance == 0 or len(t) < 4:
-        require(
-            correlation["available"] is False and correlation["integrated_time_steps"] is None,
-            "constant or short path invents temperature correlation",
-        )
-    else:
-        lags = list(range(min(200, len(t) // 2) + 1))
-        values = [
-            float(np.dot(centered[: len(t) - lag], centered[lag:]) / ((len(t) - lag) * variance))
-            for lag in lags
-        ]
-        require(
-            correlation["available"] is True and correlation["lags"] == lags,
-            "temperature correlation lag population changed",
-        )
-        agree(correlation["correlation"], values, "temperature time-correlation trace changed")
-        positive = 0.0
-        for value in values[1:]:
-            if value <= 0:
-                break
-            positive += value
-        agree(
-            correlation["integrated_time_steps"],
-            max(1.0, 1 + 2 * positive),
-            "false integrated correlation time",
-        )
+    _verify_temperature_diagnostics(saved, t)
     mass = np.array([{1: 1.008, 6: 12.011, 7: 14.007, 8: 15.999}[int(z)] for z in raw["numbers"]])
     center = np.einsum("tac,a->tc", raw["positions"], mass) / mass.sum()
     center_velocity = np.einsum("tac,a->tc", raw["velocities"], mass) / mass.sum()
