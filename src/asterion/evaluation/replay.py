@@ -157,8 +157,12 @@ def replay_trajectory(directory: Path, tolerance=1e-9):
     if not np.allclose(kinetic, a["kinetic"], rtol=tolerance, atol=tolerance):
         raise IntegrityError("independent SI kinetic energy mismatch")
     if len(mass_kg) > 1:
-        center_velocity = np.sum(mass_kg[None, :, None] * si_velocity, axis=1) / np.sum(mass_kg)
-        internal = si_velocity - center_velocity[:, None, :]
+        # Subtract the represented native reference before SI conversion,
+        # so the conversion cannot erase relative motion under a large boost.
+        native_velocity = a["velocities"]
+        relative_si = (native_velocity - native_velocity[:, :1, :]) * 1e5
+        center_velocity = np.sum(mass_kg[None, :, None] * relative_si, axis=1) / np.sum(mass_kg)
+        internal = relative_si - center_velocity[:, None, :]
         expected_temperature = np.sum(mass_kg[None, :, None] * internal**2, axis=(1, 2)) / (
             (3 * len(mass_kg) - 3) * 1.380649e-23
         )

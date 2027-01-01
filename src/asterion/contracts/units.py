@@ -36,7 +36,7 @@ def convert_labels(energy: np.ndarray, force: np.ndarray, units: str):
     raise ContractError(f"unknown energy/force units {units}")
 
 
-def kinetic_energy(velocity: np.ndarray, mass: np.ndarray) -> float:
+def _validated_velocity_mass(velocity, mass):
     velocity, mass = np.asarray(velocity), np.asarray(mass)
     if mass.ndim != 1 or not len(mass) or not np.isfinite(mass).all() or np.any(mass <= 0):
         raise ContractError("finite positive mass vector required")
@@ -44,10 +44,14 @@ def kinetic_energy(velocity: np.ndarray, mass: np.ndarray) -> float:
         raise ContractError("velocity must have shape [atoms,3]")
     if not np.isfinite(velocity).all():
         raise ContractError("finite physical velocities required")
+    return np.asarray(velocity, dtype=np.float64), np.asarray(mass, dtype=np.float64)
+
+
+def kinetic_energy(velocity: np.ndarray, mass: np.ndarray) -> float:
+    v64, m64 = _validated_velocity_mass(velocity, mass)
     # Convert integer arrays before multiplying or squaring, so NumPy cannot
     # wrap intermediate arithmetic in the input dtype.
     with np.errstate(over="ignore", invalid="ignore"):
-        v64, m64 = np.asarray(velocity, dtype=np.float64), np.asarray(mass, dtype=np.float64)
         energy = float(0.5 * KINETIC_ENERGY * np.sum(m64[:, None] * v64**2))
     if not np.isfinite(energy):
         raise ContractError("finite representable kinetic energy required")
@@ -58,12 +62,19 @@ def temperature(velocity: np.ndarray, mass: np.ndarray, removed_dof: int = 3) ->
     velocity, mass = np.asarray(velocity), np.asarray(mass)
     if removed_dof not in {0, 3}:
         raise ContractError("temperature supports total or center-of-mass-removed kinetic degrees")
-    kinetic_energy(velocity, mass)
+    velocity, mass = _validated_velocity_mass(velocity, mass)
     dof = 3 * len(mass) - removed_dof
     if dof <= 0:
         raise ContractError("temperature requires positive degrees of freedom")
     if removed_dof == 3:
-        velocity = velocity - np.sum(mass[:, None] * velocity, axis=0) / np.sum(mass)
+        # Work in an anchored frame, preserving small representable relative
+        # velocities before computing the weighted center. Never reconstruct
+        # the large absolute COM and then subtract it from each atom.
+        with np.errstate(over="ignore", invalid="ignore"):
+            relative = velocity - velocity[:1]
+            weight = mass / np.max(mass)
+            center = np.sum(weight[:, None] * relative, axis=0) / np.sum(weight)
+            velocity = relative - center
     return 2 * kinetic_energy(velocity, mass) / (dof * BOLTZMANN_EV_K)
 
 
