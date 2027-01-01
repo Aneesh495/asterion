@@ -214,3 +214,32 @@ def test_conformal_near_ties_preserve_exact_rank_without_always_rounding_up():
     errors[16:] = [1.0, 1.0, np.nextafter(1.0, np.inf)]
     result, _ = conformal_parameters(scores, errors, 0.1)
     assert result == 1.0
+
+
+def test_exact_conformal_threshold_matches_independent_seeded_rational_oracle():
+    rng = np.random.default_rng(721)
+    score_values = np.ldexp(np.ones(5), [-20, 0, 300, 600, 900])
+    error_values = np.ldexp(np.ones(5), [-1074, -500, 0, 100, 700])
+    for _ in range(64):
+        scores = rng.choice(score_values, size=19)
+        errors = rng.choice(error_values, size=19)
+        multiplier, floor = conformal_parameters(scores, errors, 0.1)
+        exact = sorted(
+            Fraction(float(error)) / Fraction(float(max(score, floor)))
+            for error, score in zip(errors, scores, strict=True)
+        )[17]
+        assert Fraction(multiplier) >= exact
+        if multiplier:
+            assert Fraction(float(np.nextafter(multiplier, 0.0))) < exact
+
+
+def test_calibration_float32_input_does_not_downcast_bound_arithmetic():
+    scores = np.full(19, 3.0, dtype=np.float32)
+    errors = np.ones(19, dtype=np.float32)
+    result = Calibration.fit(
+        scores, errors, 0.1, ("member1", "member2", "member3"), tuple(map(str, range(19)))
+    )
+    assert result.multiplier == np.nextafter(1.0 / 3.0, np.inf)
+    bounds = result.bounds(scores)
+    assert bounds.dtype == np.float64
+    assert np.all(bounds >= errors)

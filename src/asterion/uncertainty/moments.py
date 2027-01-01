@@ -1,5 +1,7 @@
 """Scaled committee moments avoid overflow before validity policy can inspect a result."""
 
+from fractions import Fraction
+
 import numpy as np
 
 from asterion.contracts.errors import ContractError
@@ -80,12 +82,17 @@ def member_statistics(energies, forces, atom_counts):
 
 
 def conformal_parameters(scores, errors, alpha):
+    scores = np.asarray(scores, dtype=np.float64)
+    errors = np.asarray(errors, dtype=np.float64)
+    if not np.isfinite(scores).all() or not np.isfinite(errors).all():
+        raise ContractError("calibration values exceed finite physical output range")
     ordered = np.sort(scores)
     center = float(ordered[(len(ordered) - 1) // 2] / 2 + ordered[len(ordered) // 2] / 2)
     floor = max(center * 0.01, 1e-8)
+    scales = np.maximum(scores, floor)
     try:
-        with np.errstate(over="raise", invalid="raise", divide="raise"):
-            ratios = errors / np.maximum(scores, floor)
+        with np.errstate(over="raise", invalid="raise", divide="raise", under="ignore"):
+            ratios = errors / scales
     except FloatingPointError as error:
         raise ContractError("calibration ratio exceeds finite physical output range") from error
     # Split-conformal coverage of 1 - alpha needs the ceil((n + 1)(1 - alpha))-th ratio. When that
@@ -107,4 +114,18 @@ def conformal_parameters(scores, errors, alpha):
             f"{len(ratios)} calibration geometries cannot certify {1 - alpha:.0%} coverage; "
             f"at least {(complement + numerator - 1) // numerator} are required"
         )
-    return float(np.sort(ratios)[rank - 1]), floor
+    multiplier = float(np.sort(ratios)[rank - 1])
+    # Round-to-nearest division is monotone, but the selected bin may lie
+    # below its exact order statistic (including a positive ratio at zero).
+    # Values in strictly smaller bins are already below the threshold;
+    # only tied bins need exact integer-rational comparison.
+    covered = int(np.count_nonzero(ratios < multiplier))
+    threshold = Fraction(multiplier)
+    for index in np.flatnonzero(ratios == multiplier):
+        if Fraction(float(errors[index])) <= threshold * Fraction(float(scales[index])):
+            covered += 1
+    if covered < rank:
+        if multiplier == np.finfo(np.float64).max:
+            raise ContractError("calibration ratio exceeds finite physical output range")
+        multiplier = float(np.nextafter(multiplier, np.inf))
+    return multiplier, floor

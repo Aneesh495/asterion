@@ -237,7 +237,7 @@ class Calibration:
         )
 
     def bounds(self, scores):
-        scores = np.asarray(scores)
+        scores = np.asarray(scores, dtype=np.float64)
         if scores.ndim != 1 or not np.isfinite(scores).all() or np.any(scores < 0):
             raise ContractError("finite nonnegative force-disagreement vector required")
         try:
