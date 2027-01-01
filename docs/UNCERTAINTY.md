@@ -125,3 +125,10 @@ For each descriptor column choose a binary exponent e from the largest absolute 
 The independent verifier builds sorted species-pair distances from the author coordinates, subtracts original descriptor differences before dividing by their peak, and uses bounded operand differences only if a raw subtraction overflows. The physical bond norm and descriptor distances use a scaled hypotenuse reduction instead of summing raw squares. An unrepresentable physical difference is rejected, not replaced by a finite invented bond. For n geometries and d descriptors, normalization is O(nd) and the reported pairwise distances are O(n_selected²d), with 32-row blocks in the producer. Finite standardization does not promise exact resolution of arbitrary tiny selected gaps beside huge outliers in the same column; ordinary binary64 rounding still applies.
 
 A high-precision decimal oracle checks adjacent large coordinates, opposite signs, the absolute floor, tiny representable distances and reconstruction of a large finite bond. The existing tie-neutral and permutation controls remain. These are numerical correctness checks, not measurements of improved physical prediction, calibration, or coordinate coverage.
+
+For novelty only, sorted distances whose relative difference from the
+smallest distance in the group is within 16 binary64 machine epsilons
+receive the same average rank. This numerical tie policy removes
+roundoff-induced ordering in otherwise equal, commonly rescaled
+geometries. It has no absolute floor, so distinct near-zero distances
+remain distinct. The uncertainty evidence ranks retain exact ties.

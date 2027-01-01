@@ -21,6 +21,26 @@ def rank01(values):
     return (rankdata(values, method="average") - 1) / max(len(values) - 1, 1)
 
 
+def rank_novelty(values):
+    """Treat differences within binary64 roundoff as equal geometry evidence."""
+    values = np.asarray(values, dtype=np.float64)
+    order = np.argsort(values, kind="stable")
+    ranks = np.empty(len(values), dtype=float)
+    begin = 0
+    while begin < len(order):
+        end = begin + 1
+        anchor = values[order[begin]]
+        while end < len(order):
+            current = values[order[end]]
+            bound = 16 * np.finfo(float).eps * max(abs(anchor), abs(current))
+            if current - anchor > bound:
+                break
+            end += 1
+        ranks[order[begin:end]] = (begin + end - 1) / (2 * max(len(values) - 1, 1))
+        begin = end
+    return ranks
+
+
 def choose(pool_rows, descriptor, revealed, count, policy, seed, uncertainty=None, weight=0.5):
     pool_rows = np.asarray(pool_rows, dtype=np.int64)
     descriptor = np.asarray(descriptor, dtype=np.float64)
@@ -61,7 +81,7 @@ def choose(pool_rows, descriptor, revealed, count, policy, seed, uncertainty=Non
         distance = np.hypot.reduce(normalized - normalized.mean(0), axis=-1)
     choices, recorded_scores, recorded_novelty = [], [], []
     for _ in range(count):
-        novelty_rank = rank01(distance)
+        novelty_rank = rank_novelty(distance)
         score = (
             novelty_rank if policy == "diversity" else weight * ranks + (1 - weight) * novelty_rank
         )
