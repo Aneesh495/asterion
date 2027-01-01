@@ -12,12 +12,39 @@ def scaled_moments(values):
     scale = np.max(np.abs(values), axis=0)
     denominator = np.where(scale > 0, scale, 1)
     normalized = values / denominator
-    mean = normalized.sum(axis=0) / 3
-    centered = normalized - mean
-    deviation = np.sqrt(np.sum(centered * centered, axis=0) / 2)
+    mean_normalized = normalized.sum(axis=0) / 3
+
+    # A shared scale can erase a small member before cancellation of two
+    # opposite large members. For mixed signs, add sorted extremes first and
+    # retain both rounding residuals (TwoSum). Fall back to the bounded
+    # normalized sum when the raw sum is outside the representable range.
+    def two_sum(a, b):
+        total = a + b
+        part = total - a
+        residual = (a - (total - part)) + (b - part)
+        return total, residual
+
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        low, middle, high = np.sort(values, axis=0)
+        pair, error_pair = two_sum(low, high)
+        total, error_total = two_sum(pair, middle)
+        corrected_mean = (total + (error_pair + error_total)) / 3
+        use_corrected = (low < 0) & (high > 0) & np.isfinite(corrected_mean)
+
+        # For n=3 the sample variance equals the sum of squared pairwise
+        # differences divided by six. Subtract original finite values first
+        # to retain adjacent-float gaps. Only a difference that would
+        # overflow is formed using normalized terms instead.
+        differences = []
+        for i, j in ((0, 1), (0, 2), (1, 2)):
+            raw = values[i] - values[j]
+            differences.append(
+                np.where(np.isfinite(raw), raw / denominator, normalized[i] - normalized[j])
+            )
+        deviation = np.sqrt(sum(delta * delta for delta in differences) / 6)
     try:
         with np.errstate(over="raise", invalid="raise"):
-            mean = mean * scale
+            mean = np.where(use_corrected, corrected_mean, mean_normalized * scale)
             deviation = deviation * scale
     except FloatingPointError as error:
         raise ContractError("committee moment exceeds finite physical output range") from error

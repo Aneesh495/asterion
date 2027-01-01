@@ -89,3 +89,29 @@ Ranking, empirical coverage and mean bounds are independently recomputed for bot
 This is a disjoint temporal slice of a randomly sampled primary learner, not a temporally guarded
 training comparison or a guarantee of out-of-distribution examples. The separate guarded study
 retains its stronger information boundary.
+
+## Three-member moments across exponent ranges
+
+Committee aggregation is defined per geometry/component over three finite
+float64 observations. Scaling by the largest magnitude avoids overflow,
+but it can discard a small member before two opposite large members cancel.
+When signs differ, the aggregation instead adds the sorted endpoints first
+and retains rounding residuals from the two additions (TwoSum). The
+corrected total is divided by three; if the raw total is not finite, it
+uses the bounded normalized mean instead. Sorting fixes the cancellation
+order independently of member ordering.
+
+For three observations a, b, c, the unbiased sample variance is
+`((a-b)^2 + (a-c)^2 + (b-c)^2) / 6`, by expanding the centered variance.
+Finite original differences are formed before scale normalization so that
+small adjacent-float gaps are not blurred by subtracting two separately
+rounded normalized values. A raw difference that overflows is calculated
+from the normalized operands. The squared sum is then bounded, and only
+the final deviation is rescaled. Unrepresentable physical deviations still
+fail the existing finite-output contract.
+
+The independent regression uses exact decimal conversions of the input
+floats and compares permutations of cancelling mixed-exponent means and
+adjacent large members. This is a numerical aggregation correction, not a
+claim that committee disagreement is calibrated uncertainty by itself,
+or that the scientific model improves on a measured dataset.
