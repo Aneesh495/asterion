@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from asterion.acquisition.descriptor_scale import standardize_descriptors
 from asterion.artifacts.io import file_hash, read_json, safe_member, write_json
 from asterion.contracts.errors import ContractError
 from asterion.evaluation.metrics import paired_block_interval
@@ -28,13 +29,13 @@ def selected_diversity(descriptors, pool_rows, selected):
         or not set(selected) <= set(rows)
     ):
         raise ContractError("selected coordinate diversity requires unique allowed descriptor rows")
-    normalized = (descriptors - descriptors.mean(0)) / np.maximum(descriptors.std(0), 1e-6)
+    normalized = standardize_descriptors(descriptors)
     lookup = {row: index for index, row in enumerate(rows)}
     values = normalized[[lookup[row] for row in selected]]
     nearest = []
     total = 0.0
     for begin in range(0, len(values), 32):
-        distance = np.linalg.norm(values[begin : begin + 32, None, :] - values[None, :, :], axis=2)
+        distance = np.hypot.reduce(values[begin : begin + 32, None, :] - values[None, :, :], axis=2)
         total += float(distance.sum())
         local = np.arange(len(distance))
         distance[local, begin + local] = np.inf

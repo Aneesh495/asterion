@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.stats import rankdata
 
+from asterion.acquisition.descriptor_scale import standardize_descriptors
 from asterion.contracts.errors import ContractError
 
 
@@ -18,6 +19,26 @@ class Choices:
 def rank01(values):
     # Equal evidence receives equal rank; array order is not a model feature.
     return (rankdata(values, method="average") - 1) / max(len(values) - 1, 1)
+
+
+def rank_novelty(values):
+    """Treat differences within binary64 roundoff as equal geometry evidence."""
+    values = np.asarray(values, dtype=np.float64)
+    order = np.argsort(values, kind="stable")
+    ranks = np.empty(len(values), dtype=float)
+    begin = 0
+    while begin < len(order):
+        end = begin + 1
+        anchor = values[order[begin]]
+        while end < len(order):
+            current = values[order[end]]
+            bound = 16 * np.finfo(float).eps * max(abs(anchor), abs(current))
+            if current - anchor > bound:
+                break
+            end += 1
+        ranks[order[begin:end]] = (begin + end - 1) / (2 * max(len(values) - 1, 1))
+        begin = end
+    return ranks
 
 
 def choose(pool_rows, descriptor, revealed, count, policy, seed, uncertainty=None, weight=0.5):
@@ -47,23 +68,20 @@ def choose(pool_rows, descriptor, revealed, count, policy, seed, uncertainty=Non
         ranks = rank01(np.asarray(uncertainty)[order])
     else:
         ranks = np.zeros(len(pool_rows))
-    # Descriptor scaling uses coordinates from the candidate pool, without inspecting labels.
-    # Standardize in bounded coordinates. Dividing the physical floor by
-    # the same positive column scale preserves its original-unit meaning.
-    peak = np.maximum(np.abs(descriptor).max(0), 1e-6)
-    unit = descriptor / peak
-    scale = np.maximum(unit.std(0), 1e-6 / peak)
-    normalized = (unit - unit.mean(0)) / scale
+    # Coordinate-only normalization is shared with the reported diversity.
+    normalized = standardize_descriptors(descriptor)
     selected_indices = np.flatnonzero(~available)
     distance = np.full(len(pool_rows), np.inf)
     if len(selected_indices):
         for index in selected_indices:
-            distance = np.minimum(distance, np.linalg.norm(normalized - normalized[index], axis=-1))
+            distance = np.minimum(
+                distance, np.hypot.reduce(normalized - normalized[index], axis=-1)
+            )
     else:
-        distance = np.linalg.norm(normalized - normalized.mean(0), axis=-1)
+        distance = np.hypot.reduce(normalized - normalized.mean(0), axis=-1)
     choices, recorded_scores, recorded_novelty = [], [], []
     for _ in range(count):
-        novelty_rank = rank01(distance)
+        novelty_rank = rank_novelty(distance)
         score = (
             novelty_rank if policy == "diversity" else weight * ranks + (1 - weight) * novelty_rank
         )
@@ -73,5 +91,5 @@ def choose(pool_rows, descriptor, revealed, count, policy, seed, uncertainty=Non
         recorded_scores.append(float(score[index]))
         recorded_novelty.append(float(distance[index]))
         available[index] = False
-        distance = np.minimum(distance, np.linalg.norm(normalized - normalized[index], axis=-1))
+        distance = np.minimum(distance, np.hypot.reduce(normalized - normalized[index], axis=-1))
     return Choices(choices, recorded_scores, recorded_novelty, policy, seed)

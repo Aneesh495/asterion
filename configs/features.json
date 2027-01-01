@@ -438,6 +438,7 @@
       "mechanism": "Budgeted acquired labels",
       "source": [
         "src/asterion/acquisition/campaign.py",
+        "src/asterion/acquisition/descriptor_scale.py",
         "src/asterion/acquisition/policy.py"
       ],
       "tests": [
@@ -458,6 +459,7 @@
       "id": "M21",
       "mechanism": "Paired acquisition policy controls",
       "source": [
+        "src/asterion/acquisition/descriptor_scale.py",
         "src/asterion/acquisition/policy.py",
         "src/asterion/acquisition/analysis.py",
         "src/asterion/artifacts/acquisition_analysis.py",

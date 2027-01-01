@@ -131,3 +131,13 @@ def test_acquisition_descriptor_geometry_survives_large_common_scale():
         scaled = choose(rows, descriptor * 1e200, [10], 3, "diversity", 3)
     assert scaled.rows == reference.rows
     np.testing.assert_allclose(scaled.novelty, reference.novelty, rtol=1e-12, atol=1e-12)
+
+
+def test_geometry_novelty_ties_are_relative_not_absolute():
+    from asterion.acquisition.policy import rank_novelty
+
+    np.testing.assert_allclose(
+        rank_novelty([1.0, np.nextafter(1.0, np.inf), 2.0]), [0.25, 0.25, 1.0]
+    )
+    tiny = np.nextafter(0.0, 1.0)
+    np.testing.assert_array_equal(rank_novelty([0.0, tiny, 2 * tiny]), [0.0, 0.5, 1.0])
