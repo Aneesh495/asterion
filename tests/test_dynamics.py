@@ -144,5 +144,7 @@ def test_ou_thermal_variance_retains_weak_coupling(tmp_path, friction):
             f"expected={np.linalg.norm(expected):.17g}"
         )
         np.testing.assert_allclose(actual, expected, rtol=2e-13, atol=0.0)
-        np.testing.assert_allclose(data["positions"][-1], positions + 0.5 * expected, rtol=0, atol=5e-15)
+        np.testing.assert_allclose(
+            data["positions"][-1], positions + 0.5 * expected, rtol=0, atol=5e-15
+        )
     assert replay_trajectory(run, tolerance=1e-13)["completed_steps"] == 1
