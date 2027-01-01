@@ -361,3 +361,81 @@ def test_bond_moment_verifier_detects_false_zero_at_tiny_scale():
     row["sample_std_angstrom"] = 0.0
     with pytest.raises(IntegrityError, match="false bond-distance variation"):
         _verify_bond_moments(row, distances)
+
+
+def _exact_temperature_report(values):
+    from decimal import Decimal, localcontext
+
+    exact = [Fraction.from_float(float(x)) for x in values]
+    mean = sum(exact) / len(exact)
+    centered = [x - mean for x in exact]
+    m2 = sum(x * x for x in centered)
+    with localcontext() as ctx:
+        ctx.prec = 80
+        variance = m2 / (len(exact) - 1)
+        std = (Decimal(variance.numerator) / Decimal(variance.denominator)).sqrt()
+    if not m2:
+        correlation = {
+            "available": False,
+            "reason": "constant-or-short-series",
+            "lags": [],
+            "correlation": [],
+            "integrated_time_steps": None,
+        }
+    else:
+        lags = list(range(len(exact) // 2 + 1))
+        variance = m2 / len(exact)
+        ratios = []
+        for lag in lags:
+            dot = sum(a * b for a, b in zip(centered[: len(exact) - lag], centered[lag:]))
+            ratios.append(float(dot / (len(exact) - lag) / variance))
+        positive = []
+        for value in ratios[1:]:
+            if value <= 0:
+                break
+            positive.append(value)
+        correlation = {
+            "available": True,
+            "reason": None,
+            "lags": lags,
+            "correlation": ratios,
+            "integrated_time_steps": max(1.0, 1 + 2 * sum(positive)),
+        }
+    return float(mean), float(std), correlation
+
+
+def _replace_temperature_diagnostic_series(path_statistics, values):
+    # Isolate report verification from the physical replay validator. Retain
+    # the already verified geometry/velocity/heat evidence, then substitute
+    # only a synthetic temperature series for this numerical contract test.
+    directory, statistics = path_statistics
+    replay = replay_trajectory(directory)
+    with np.load(directory / "trajectory.npz", allow_pickle=False) as raw:
+        arrays = {key: raw[key].copy() for key in raw.files}
+    arrays["temperature"][1:] = values
+    atomic_npz(directory / "trajectory.npz", **arrays)
+    statistics["source_trajectory_sha256"] = file_hash(directory / "trajectory.npz")
+    mean, std, correlation = _exact_temperature_report(values)
+    statistics["temperature_mean_K"] = mean
+    statistics["temperature_sample_std_K"] = std
+    statistics["temperature_correlation"] = correlation
+    return directory, statistics, replay
+
+
+@pytest.mark.parametrize("scale", [1e-200, 1e200, 1.0])
+def test_temperature_report_verifier_matches_exact_moments_and_lag_products(path_statistics, scale):
+    values = np.tile(np.array([1.0, 3.0, 2.0, 5.0, 4.0, 8.0]), 5) * scale
+    directory, statistics, replay = _replace_temperature_diagnostic_series(path_statistics, values)
+    verify_statistics(directory, statistics, replay)
+    statistics["temperature_sample_std_K"] = 0.0
+    with pytest.raises(IntegrityError, match="false temperature variation"):
+        verify_statistics(directory, statistics, replay)
+
+
+def test_constant_tiny_temperature_report_cannot_claim_false_zero_mean(path_statistics):
+    values = np.full(30, 1e-200)
+    directory, statistics, replay = _replace_temperature_diagnostic_series(path_statistics, values)
+    verify_statistics(directory, statistics, replay)
+    statistics["temperature_mean_K"] = 0.0
+    with pytest.raises(IntegrityError, match="false time-averaged temperature"):
+        verify_statistics(directory, statistics, replay)
