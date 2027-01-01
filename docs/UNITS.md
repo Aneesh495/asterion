@@ -30,3 +30,20 @@ once to its declared initial temperature. This fixed-kinetic-energy initializati
 from an unconstrained Maxwell sample. The BAOAB thermostat still acts on all atomic velocities;
 its recorded heat includes center-of-mass kinetic changes. Independent replay computes internal
 temperature from SI masses, velocities and Boltzmann's constant.
+
+### Numerically stable internal reference frame
+
+Compute pairwise-relative motion by anchoring velocities to one atom
+before mass-weighted centering. If u_i=v_i-v_0, the internal velocity is
+u_i-(Σ m_j u_j)/(Σ m_j), algebraically equal to v_i-v_COM. Reconstructing
+a large absolute COM first can round away a fractional representable
+relative velocity; converting absolute velocities to SI before subtracting
+can lose another bit. The independent replay anchors in native units
+before SI conversion and computes the SI energy separately.
+
+For two atoms, the independent identity
+Σ m_i |v_i-v_COM|² = m_1 m_2 |v_1-v_2|²/(m_1+m_2)
+supplies a literal reference. Tests use exact dyadic velocity differences
+under boosts up to 2^40 and unequal masses. This is an arithmetic stress
+test of Galilean invariance, not a physically realistic trajectory at
+such velocities.
