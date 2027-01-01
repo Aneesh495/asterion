@@ -1,7 +1,34 @@
+import math
+
 import numpy as np
 from scipy.stats import spearmanr
 
 from asterion.contracts.errors import ContractError
+
+
+def _paired_residual(first, second):
+    """Subtract exact integer observations before converting the residual."""
+    first_int = first.dtype.kind in "iu"
+    second_int = second.dtype.kind in "iu"
+    if first_int and second_int:
+        values = [int(a) - int(b) for a, b in zip(first.flat, second.flat)]
+        return np.asarray(values, dtype=float).reshape(first.shape)
+    if (first_int and second.dtype.kind == "f") or (second_int and first.dtype.kind == "f"):
+        integers, floating = (first, second) if first_int else (second, first)
+        sign = 1 if first_int else -1
+
+        def exact_residual(a, b):
+            numerator, denominator = b.as_integer_ratio()
+            return sign * ((int(a) * denominator - numerator) / denominator)
+
+        try:
+            values = [exact_residual(a, b) for a, b in zip(integers.flat, floating.flat)]
+            return np.asarray(values, dtype=float).reshape(first.shape)
+        except OverflowError as error:
+            raise ContractError("nonfinite prediction or paired residuals") from error
+    dtype = np.result_type(first, second, np.float64)
+    with np.errstate(over="ignore", invalid="ignore"):
+        return first.astype(dtype) - second.astype(dtype)
 
 
 def _scaled_absolute_mean(error, *, rms=False):
@@ -43,11 +70,8 @@ def prediction_metrics(energy, force, target_energy, target_force, pointers):
         # while the RMSE still counts them; empty segments would average to NaN.
         # Compare adjacent endpoints directly: unsigned differences can wrap.
         raise ContractError("metric denominators require nonempty geometry units")
-    # Promote before subtraction so float32 and integer arithmetic do not truncate residuals.
-    dtype = np.result_type(energy, force, target_energy, target_force, np.float64)
-    with np.errstate(over="ignore", invalid="ignore"):
-        energy_error = energy.astype(dtype) - target_energy.astype(dtype)
-        error = force.astype(dtype) - target_force.astype(dtype)
+    energy_error = _paired_residual(energy, target_energy)
+    error = _paired_residual(force, target_force)
     if not np.isfinite(energy_error).all() or not np.isfinite(error).all():
         raise ContractError("nonfinite prediction residuals")
     per_geometry = np.array(
@@ -88,12 +112,8 @@ def paired_block_interval(first, second, blocks, seed=491, repetitions=2000):
     if len(unique) < 2:
         raise ContractError("uncertainty requires >=2 independent declared blocks")
 
-    # Integer subtraction before conversion preserves small differences near 2**64.
-    if first.dtype.kind in "iu" and second.dtype.kind in "iu":
-        difference = np.array([int(a) - int(b) for a, b in zip(first, second)], dtype=float)
-    else:
-        with np.errstate(over="ignore", invalid="ignore"):
-            difference = first.astype(float) - second.astype(float)
+    with np.errstate(over="ignore", invalid="ignore"):
+        difference = _paired_residual(first, second).astype(float)
     if not np.isfinite(difference).all():
         raise ContractError("nonfinite paired residuals")
 
@@ -105,18 +125,31 @@ def paired_block_interval(first, second, blocks, seed=491, repetitions=2000):
     worst_count = int(counts.max()) * len(unique)
     if scale <= np.finfo(float).max / max(len(difference), worst_count):
         scale = 1.0
-    totals = np.bincount(inverse, weights=difference / scale, minlength=len(unique))
+    unit = difference / scale
+    # Within-block differences can have opposite signs. A simple bincount
+    # reduction loses small residuals depending on input order. Use accurate
+    # floating expansions for the block sums and the resampled signed sums.
+    grouped = unit[np.argsort(inverse, kind="stable")]
+    offsets = np.concatenate(([0], np.cumsum(counts)))
+    totals = np.array([math.fsum(grouped[a:b]) for a, b in zip(offsets[:-1], offsets[1:])])
 
     rng = np.random.default_rng(seed)
     samples = np.empty(repetitions, dtype=float)
     chunk = max(1, 1_000_000 // len(unique))
+    single_sign = np.all(totals >= 0) or np.all(totals <= 0)
     for start in range(0, repetitions, chunk):
         stop = min(start + chunk, repetitions)
         indices = rng.integers(0, len(unique), size=(stop - start, len(unique)))
-        samples[start:stop] = totals[indices].sum(1) / counts[indices].sum(1)
+        drawn = totals[indices]
+        if single_sign:
+            # No signed cancellation is possible; retain the vectorized path.
+            sums = drawn.sum(1)
+        else:
+            sums = np.fromiter((math.fsum(row) for row in drawn), dtype=float, count=stop - start)
+        samples[start:stop] = sums / counts[indices].sum(1)
     quantiles = np.quantile(samples, [0.025, 0.975])
     return {
-        "mean_improvement": float((difference / scale).mean() * scale),
+        "mean_improvement": float((math.fsum(unit) / len(unit)) * scale),
         "lower_95": float(quantiles[0] * scale),
         "upper_95": float(quantiles[1] * scale),
         "blocks": len(unique),
