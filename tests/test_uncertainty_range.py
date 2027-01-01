@@ -1,4 +1,5 @@
 from decimal import Decimal, localcontext
+from fractions import Fraction
 from itertools import permutations
 
 import numpy as np
@@ -180,3 +181,35 @@ def test_calibration_fit_refuses_unattainable_adjacent_float_coverage():
             ("member1", "member2", "member3"),
             [f"g:{i}" for i in range(19)],
         )
+
+def test_calibration_positive_subnormal_ratio_cannot_authorize_zero_bound():
+    scores = np.full(19, 1e308)
+    errors = np.full(19, np.nextafter(0.0, 1.0))
+    result = Calibration.fit(
+        scores, errors, 0.1, ("member1", "member2", "member3"), tuple(map(str, range(19)))
+    )
+    assert result.multiplier > 0
+    assert np.count_nonzero(result.bounds(scores) >= errors) == 19
+
+
+def test_conformal_multiplier_is_exactly_conservative_at_rank_boundary():
+    scores = np.full(19, 3.0)
+    errors = np.ones(19)
+    multiplier, floor = conformal_parameters(scores, errors, 0.1)
+    rank = 18
+    exact = sorted(
+        Fraction(float(error)) / Fraction(float(max(score, floor)))
+        for error, score in zip(errors, scores, strict=True)
+    )[rank - 1]
+    assert Fraction(multiplier) >= exact
+    assert Fraction(float(np.nextafter(multiplier, 0.0))) < exact
+
+
+def test_conformal_near_ties_preserve_exact_rank_without_always_rounding_up():
+    scores = np.ones(19)
+    errors = np.ones(19)
+    scores[:16] = 3.0
+    scores[16:] = [1.0, 1.0, 1.0]
+    errors[16:] = [1.0, 1.0, np.nextafter(1.0, np.inf)]
+    result, _ = conformal_parameters(scores, errors, 0.1)
+    assert result == 1.0
