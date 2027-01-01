@@ -118,13 +118,14 @@ def test_acquisition_ties_do_not_turn_input_order_into_signal():
         assert result.rows == [10, 20, 30, 50]
         assert result.scores == [0.5] * 4
         permutation = np.array([2, 0, 3, 1])
-        assert result == choose(rows[permutation], descriptor[permutation], [], 4,
-                                policy, 3, uncertainty[permutation])
+        assert result == choose(
+            rows[permutation], descriptor[permutation], [], 4, policy, 3, uncertainty[permutation]
+        )
 
 
 def test_acquisition_descriptor_geometry_survives_large_common_scale():
     rows = np.array([10, 20, 30, 40, 50])
-    descriptor = np.array([[-2., 0.], [-1., 2.], [0., -1.], [1., 1.], [4., 0.]])
+    descriptor = np.array([[-2.0, 0.0], [-1.0, 2.0], [0.0, -1.0], [1.0, 1.0], [4.0, 0.0]])
     reference = choose(rows, descriptor, [10], 3, "diversity", 3)
     with np.errstate(over="raise", invalid="raise"):
         scaled = choose(rows, descriptor * 1e200, [10], 3, "diversity", 3)
