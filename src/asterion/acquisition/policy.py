@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.stats import rankdata
 
+from asterion.acquisition.descriptor_scale import standardize_descriptors
 from asterion.contracts.errors import ContractError
 
 
@@ -47,20 +48,15 @@ def choose(pool_rows, descriptor, revealed, count, policy, seed, uncertainty=Non
         ranks = rank01(np.asarray(uncertainty)[order])
     else:
         ranks = np.zeros(len(pool_rows))
-    # Descriptor scaling uses coordinates from the candidate pool, without inspecting labels.
-    # Standardize in bounded coordinates. Dividing the physical floor by
-    # the same positive column scale preserves its original-unit meaning.
-    peak = np.maximum(np.abs(descriptor).max(0), 1e-6)
-    unit = descriptor / peak
-    scale = np.maximum(unit.std(0), 1e-6 / peak)
-    normalized = (unit - unit.mean(0)) / scale
+    # Coordinate-only normalization is shared with the reported diversity.
+    normalized = standardize_descriptors(descriptor)
     selected_indices = np.flatnonzero(~available)
     distance = np.full(len(pool_rows), np.inf)
     if len(selected_indices):
         for index in selected_indices:
-            distance = np.minimum(distance, np.linalg.norm(normalized - normalized[index], axis=-1))
+            distance = np.minimum(distance, np.hypot.reduce(normalized - normalized[index], axis=-1))
     else:
-        distance = np.linalg.norm(normalized - normalized.mean(0), axis=-1)
+        distance = np.hypot.reduce(normalized - normalized.mean(0), axis=-1)
     choices, recorded_scores, recorded_novelty = [], [], []
     for _ in range(count):
         novelty_rank = rank01(distance)
@@ -73,5 +69,5 @@ def choose(pool_rows, descriptor, revealed, count, policy, seed, uncertainty=Non
         recorded_scores.append(float(score[index]))
         recorded_novelty.append(float(distance[index]))
         available[index] = False
-        distance = np.minimum(distance, np.linalg.norm(normalized - normalized[index], axis=-1))
+        distance = np.minimum(distance, np.hypot.reduce(normalized - normalized[index], axis=-1))
     return Choices(choices, recorded_scores, recorded_novelty, policy, seed)

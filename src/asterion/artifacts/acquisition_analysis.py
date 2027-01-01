@@ -147,6 +147,7 @@ def verify_cost(directory, row):
 
 
 def author_descriptors(coordinates, numbers):
+    coordinates = np.asarray(coordinates, dtype=np.float64)
     pairs: dict[tuple[int, ...], list[tuple[int, int]]] = {}
     for a in range(len(numbers)):
         for b in range(a + 1, len(numbers)):
@@ -154,16 +155,28 @@ def author_descriptors(coordinates, numbers):
             pairs.setdefault(pair, []).append((a, b))
     columns = []
     for pair in sorted(pairs):
-        distances = np.stack(
-            [
-                np.sqrt(np.sum((coordinates[:, a] - coordinates[:, b]) ** 2, axis=1))
-                for a, b in pairs[pair]
-            ],
-            axis=1,
-        )
+        with np.errstate(over="ignore", invalid="ignore"):
+            distances = np.stack(
+                [np.hypot.reduce(coordinates[:, a] - coordinates[:, b], axis=1)
+                 for a, b in pairs[pair]],
+                axis=1,
+            )
+        require(np.isfinite(distances).all(), "unrepresentable author coordinate separation")
         columns.append(np.sort(distances, axis=1))
     descriptors = np.concatenate(columns, axis=1)
-    return (descriptors - descriptors.mean(0)) / np.maximum(descriptors.std(0), 1e-6)
+    # Reconstruct independently: form original differences before scaling,
+    # falling back to bounded operands only where a raw difference overflows.
+    # This retains adjacent binary64 gaps without importing the producer.
+    peak = np.maximum(np.max(np.abs(descriptors), axis=0), 1e-6)
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        raw = descriptors - descriptors[0]
+        unit = descriptors / peak
+        delta = np.where(np.isfinite(raw), raw / peak, unit - unit[0])
+        centered = delta - delta.mean(0)
+        spread = np.sqrt(np.mean(centered * centered, axis=0))
+        standardized = centered / np.maximum(spread, 1e-6 / peak)
+    require(np.isfinite(standardized).all(), "nonfinite author coordinate standardization")
+    return standardized
 
 
 def verify_diversity(saved, coordinates, numbers, pool_rows, identities):
@@ -180,7 +193,7 @@ def verify_diversity(saved, coordinates, numbers, pool_rows, identities):
     nearest = []
     total = 0.0
     for index, point in enumerate(selected):
-        distances = np.sqrt(np.sum((selected - point) ** 2, axis=1))
+        distances = np.hypot.reduce(selected - point, axis=1)
         total += float(distances.sum())
         distances[index] = np.inf
         nearest.append(float(distances.min()))

@@ -89,7 +89,7 @@ def geometry_descriptors(pool: CoordinatePool, rows, chunk_size: int = 256) -> n
     )
     blocks = []
     for start in range(0, len(rows), chunk_size):
-        xyz = pool.positions[rows[start : start + chunk_size]]
+        xyz = np.asarray(pool.positions[rows[start : start + chunk_size]], dtype=np.float64)
         values = []
         for species in categories:
             selected = [
@@ -98,7 +98,11 @@ def geometry_descriptors(pool: CoordinatePool, rows, chunk_size: int = 256) -> n
                 if tuple(sorted((int(pool.numbers[i]), int(pool.numbers[j])))) == species
             ]
             first, second = np.array(selected).T
-            values.append(np.sort(np.linalg.norm(xyz[:, first] - xyz[:, second], axis=-1), axis=-1))
+            with np.errstate(over="ignore", invalid="ignore"):
+                distances = np.hypot.reduce(xyz[:, first] - xyz[:, second], axis=-1)
+            if not np.isfinite(distances).all():
+                raise ContractError("unrepresentable finite coordinate separation")
+            values.append(np.sort(distances, axis=-1))
         blocks.append(np.concatenate(values, axis=-1))
     if not blocks:
         raise ContractError("descriptor input cannot be empty")

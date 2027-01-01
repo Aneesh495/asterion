@@ -226,3 +226,19 @@ def test_verifier_reconstructs_extreme_finite_bond_lengths_without_square_overfl
     with pytest.raises(IntegrityError, match="coordinate"):
         verify_diversity(saved, coordinates, pool.numbers, list(range(3)),
                          ["bond:fixture:0", "bond:fixture:1", "bond:fixture:2"])
+
+def test_unrepresentable_physical_bond_length_is_rejected():
+    coordinates = np.array([[[-np.finfo(float).max, 0, 0], [np.finfo(float).max, 0, 0]]])
+    pool = CoordinatePool(np.array([6, 1]), coordinates, np.arange(1), "fixture", "bond", Chemistry())
+    with pytest.raises(ContractError, match="unrepresentable"):
+        geometry_descriptors(pool, [0])
+
+
+def test_descriptor_absolute_floor_is_not_replaced_by_relative_scaling():
+    descriptors = np.array([[0.0, 0.0], [1e-220, 2e-7], [2e-220, 5e-7]])
+    expected = _decimal_descriptor_distances(descriptors, [0, 2])
+    result = selected_diversity(descriptors, range(3), [0, 2])
+    np.testing.assert_allclose([result["mean_nearest_descriptor_distance"],
+                                result["mean_pairwise_descriptor_distance"]], expected, rtol=1e-13, atol=0)
+    tiny = selected_diversity(descriptors[:, :1], range(3), [0, 2])
+    assert tiny["mean_pairwise_descriptor_distance"] == pytest.approx(2e-214, rel=1e-13, abs=0)
