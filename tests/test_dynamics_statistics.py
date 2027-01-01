@@ -329,13 +329,14 @@ def test_bond_streaming_moments_match_decimal_oracle_across_chunks(scale):
         positions[i, 1, :2] = (3 * factor, 4 * factor)
     with localcontext() as ctx:
         ctx.prec = 80
-        distances = [
-            sum(Decimal.from_float(float(x)) ** 2 for x in frame[1]).sqrt()
-            for frame in positions
-        ]
+        distances = []
+        for frame in positions:
+            squared = sum(Decimal.from_float(float(x)) ** 2 for x in frame[1])
+            distances.append(squared.sqrt())
         mean = sum(distances) / len(distances)
         std = (sum((x - mean) ** 2 for x in distances) / (len(distances) - 1)).sqrt()
-    row = bond_distribution(positions, np.array([6, 8]), [(0, 1, 1.0)])["species_pairs"]["6-8"]
+    report = bond_distribution(positions, np.array([6, 8]), [(0, 1, 1.0)])
+    row = report["species_pairs"]["6-8"]
     assert row["sample_count"] == len(positions)
     assert sum(row["histogram"]) + row["overflow"] + row["underflow"] == len(positions)
     assert np.isfinite(row["mean_angstrom"]) and np.isfinite(row["sample_std_angstrom"])
