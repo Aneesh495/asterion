@@ -157,3 +157,26 @@ def test_adjacent_large_members_preserve_small_representable_disagreement():
             mean, deviation = scaled_moments(np.array(members)[:, None])
             assert mean[0] == pytest.approx(float(mu), rel=2e-15, abs=0)
             assert deviation[0] == pytest.approx(float(wanted), rel=2e-15, abs=0)
+
+
+def test_conformal_rank_respects_adjacent_float_coverage_targets():
+    scores = np.ones(19)
+    errors = np.arange(1.0, 20.0)
+    below_tenth = np.nextafter(0.1, 0.0)
+    below_twentieth = np.nextafter(0.05, 0.0)
+    assert conformal_parameters(scores, errors, 0.1)[0] == 18.0
+    assert conformal_parameters(scores, errors, below_tenth)[0] == 19.0
+    assert conformal_parameters(scores, errors, 0.05)[0] == 19.0
+    with pytest.raises(ContractError, match="cannot certify"):
+        conformal_parameters(scores, errors, below_twentieth)
+
+
+def test_calibration_fit_refuses_unattainable_adjacent_float_coverage():
+    with pytest.raises(ContractError, match="cannot certify"):
+        Calibration.fit(
+            np.ones(19),
+            np.arange(1.0, 20.0),
+            np.nextafter(0.05, 0.0),
+            ("member1", "member2", "member3"),
+            [f"g:{i}" for i in range(19)],
+        )
