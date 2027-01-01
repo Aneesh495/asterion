@@ -1,3 +1,6 @@
+from decimal import Decimal, localcontext
+from itertools import permutations
+
 import numpy as np
 import pytest
 
@@ -127,3 +130,30 @@ def test_calibration_fit_rejects_undersized_set_for_tight_alpha():
             ("member1", "member2", "member3"),
             tuple(f"geometry:{i}" for i in range(10)),
         )
+
+
+def test_mixed_exponent_committee_mean_is_permutation_invariant():
+    # The residual is far below the dominant exponent, but the two dominant
+    # terms cancel exactly. The real mean is the residual divided by three.
+    for residual in (1.0, 1e-100, 1e-300):
+        for members in permutations((1e308, residual, -1e308)):
+            mean, deviation = scaled_moments(np.array(members)[:, None])
+            assert mean[0] == pytest.approx(residual / 3, rel=2e-15, abs=0)
+            assert deviation[0] == pytest.approx(1e308, rel=2e-15)
+
+
+def test_adjacent_large_members_preserve_small_representable_disagreement():
+    # Subtract the exact input floats with a high-precision independent
+    # oracle; a normalized mean can blur adjacent representable floats.
+    for base in (1e100, 1e200, 1e300):
+        upper = np.nextafter(base, np.inf)
+        next_upper = np.nextafter(upper, np.inf)
+        for members in permutations((base, upper, next_upper)):
+            with localcontext() as ctx:
+                ctx.prec = 800
+                values = [Decimal.from_float(float(value)) for value in members]
+                mu = sum(values) / Decimal(3)
+                wanted = (sum((value - mu) ** 2 for value in values) / Decimal(2)).sqrt()
+            mean, deviation = scaled_moments(np.array(members)[:, None])
+            assert mean[0] == pytest.approx(float(mu), rel=2e-15, abs=0)
+            assert deviation[0] == pytest.approx(float(wanted), rel=2e-15, abs=0)
