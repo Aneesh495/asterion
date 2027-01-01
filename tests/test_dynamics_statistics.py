@@ -1,4 +1,5 @@
 from copy import deepcopy
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -269,3 +270,48 @@ def test_dynamics_study_protocol_rejects_unmatched_timestep_halving():
     }
     with pytest.raises(ContractError, match="protocol"):
         study_protocol(deepcopy(config))
+
+
+@pytest.mark.parametrize(
+    "series",
+    [
+        np.array([1, 3, 2, 5, 4, 8], dtype=float) * 1e200,
+        np.array([1, 3, 2, 5, 4, 8], dtype=float) * 1e-200,
+        np.array([1, 3, 2, 5, 4, 8], dtype=float) * 1e-320,
+        1e200 + np.array([1, 3, 2, 5, 4, 8], dtype=float) * np.spacing(1e200),
+        np.array([-1e308, 1e308, -5e307, 5e307, 0.0, 1e308]),
+    ],
+)
+def test_temperature_correlation_is_finite_and_matches_exact_centered_products(series):
+    exact = [Fraction.from_float(float(x)) for x in series]
+    mean = sum(exact) / len(exact)
+    centered = [x - mean for x in exact]
+    variance = sum(x * x for x in centered) / len(centered)
+    expected = []
+    for lag in range(4):
+        dot = sum(a * b for a, b in zip(centered[: len(centered) - lag], centered[lag:]))
+        expected.append(float(dot / (len(centered) - lag) / variance))
+    actual = temperature_correlation(series, maximum_lag=3)
+    assert actual["available"] and actual["lags"] == list(range(4))
+    assert np.isfinite(actual["correlation"]).all()
+    np.testing.assert_allclose(actual["correlation"], expected, rtol=3e-14, atol=3e-15)
+    positive = []
+    for value in expected[1:]:
+        if value <= 0:
+            break
+        positive.append(value)
+    assert actual["integrated_time_steps"] == pytest.approx(max(1, 1 + 2 * sum(positive)))
+
+
+@pytest.mark.parametrize("maximum_lag", [-1, 1.5, True])
+def test_temperature_correlation_rejects_invalid_lag(maximum_lag):
+    with pytest.raises(ContractError, match="maximum_lag"):
+        temperature_correlation([1.0, 2.0, 3.0, 4.0], maximum_lag=maximum_lag)
+
+
+def test_temperature_correlation_keeps_constant_short_and_zero_lag_contract():
+    assert not temperature_correlation([1.0] * 8)["available"]
+    assert not temperature_correlation([1.0, 2.0, 3.0])["available"]
+    result = temperature_correlation([1.0, 2.0, 3.0, 4.0], maximum_lag=0)
+    assert result["lags"] == [0] and result["correlation"] == [1.0]
+    assert result["integrated_time_steps"] == 1.0
