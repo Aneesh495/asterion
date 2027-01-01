@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.stats import rankdata
 
 from asterion.contracts.errors import ContractError
 
@@ -15,10 +16,8 @@ class Choices:
 
 
 def rank01(values):
-    order = np.argsort(values, kind="stable")
-    ranks = np.empty(len(values), dtype=float)
-    ranks[order] = np.arange(len(values))
-    return ranks / max(len(values) - 1, 1)
+    # Equal evidence receives equal rank; array order is not a model feature.
+    return (rankdata(values, method="average") - 1) / max(len(values) - 1, 1)
 
 
 def choose(pool_rows, descriptor, revealed, count, policy, seed, uncertainty=None, weight=0.5):
@@ -30,6 +29,9 @@ def choose(pool_rows, descriptor, revealed, count, policy, seed, uncertainty=Non
         raise ContractError("acquisition budget exceeds remaining unique pool")
     if not np.isfinite(descriptor).all():
         raise ContractError("nonfinite acquisition descriptors")
+    # Canonical row identity is the deterministic tie-break, including a fixed seed.
+    order = np.argsort(pool_rows, kind="stable")
+    pool_rows, descriptor = pool_rows[order], descriptor[order]
     available = ~np.isin(pool_rows, revealed)
     indices = np.flatnonzero(available)
     if policy == "uniform":
@@ -42,12 +44,16 @@ def choose(pool_rows, descriptor, revealed, count, policy, seed, uncertainty=Non
             raise ContractError("committee scores required for every allowed candidate")
         if not np.isfinite(uncertainty).all() or np.any(np.asarray(uncertainty) < 0):
             raise ContractError("invalid uncertainty acquisition scores")
-        ranks = rank01(np.asarray(uncertainty))
+        ranks = rank01(np.asarray(uncertainty)[order])
     else:
         ranks = np.zeros(len(pool_rows))
     # Descriptor scaling uses coordinates from the candidate pool, without inspecting labels.
-    scale = np.maximum(descriptor.std(0), 1e-6)
-    normalized = (descriptor - descriptor.mean(0)) / scale
+    # Standardize in bounded coordinates. Dividing the physical floor by
+    # the same positive column scale preserves its original-unit meaning.
+    peak = np.maximum(np.abs(descriptor).max(0), 1e-6)
+    unit = descriptor / peak
+    scale = np.maximum(unit.std(0), 1e-6 / peak)
+    normalized = (unit - unit.mean(0)) / scale
     selected_indices = np.flatnonzero(~available)
     distance = np.full(len(pool_rows), np.inf)
     if len(selected_indices):

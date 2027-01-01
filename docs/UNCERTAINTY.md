@@ -115,3 +115,9 @@ floats and compares permutations of cancelling mixed-exponent means and
 adjacent large members. This is a numerical aggregation correction, not a
 claim that committee disagreement is calibrated uncertainty by itself,
 or that the scientific model improves on a measured dataset.
+
+## Tie-neutral acquisition ranks and bounded descriptor geometry
+
+Diversity acquisition maintains d_i = min_{j in revealed} ||z_i-z_j||, updating all remaining distances after each selection. With no revealed rows it starts from the standardized descriptor centroid. Uncertainty-diversity combines the uncertainty and novelty ranks using the configured weight. A tied group occupying zero-based positions a through b receives (a+b)/(2(n-1)) for every member (singleton pool rank zero); this is the average-rank convention described in [SciPy's rankdata documentation](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.rankdata.html). A sorted immutable row identity breaks actual score ties rather than incidental input order. The same canonical ordering makes a seeded uniform selection independent of row presentation.
+
+For each descriptor column choose p=max(max_i |x_i|, 10^-6), u_i=x_i/p. Standardize as (u_i-mean(u))/max(std(u),10^-6/p). In real arithmetic this preserves the original physical scale floor while avoiding the overflow of squaring a large finite raw descriptor. A regression checks tied ranks and selected row identity under permutation and verifies the selection and novelty distances after multiplying all descriptors by 10^200. It does not establish general calibration, physical performance or invariance to changes in the explicitly chosen absolute floor.
