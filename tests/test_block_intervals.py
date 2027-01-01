@@ -121,3 +121,29 @@ def test_large_block_population_keeps_seeded_resampling_reproducible():
         np.quantile(first[indices].mean(axis=1), [0.025, 0.975]),
         rtol=1e-13,
     )
+
+
+def test_signed_block_cancellation_is_order_independent_and_matches_exact_oracle():
+    import math
+    first = np.array([1e16,1.0,-1e16,3.0])
+    second = np.zeros(4)
+    blocks = np.array([0,0,0,1])
+    seed=19
+    repetitions=127
+    draws=np.random.default_rng(seed).integers(0,2,size=(repetitions,2))
+    samples=[math.fsum(np.concatenate([first[blocks==i] for i in row])) /
+             sum(np.count_nonzero(blocks==i) for i in row) for row in draws]
+    expected=[1.0,*np.quantile(samples,[.025,.975])]
+    for order in ([0,1,2,3],[0,2,1,3],[3,2,1,0]):
+        result=paired_block_interval(first[order],second[order],blocks[order],seed,repetitions)
+        np.testing.assert_allclose([result["mean_improvement"],result["lower_95"],result["upper_95"]],
+                                   expected,rtol=1e-14,atol=0.)
+
+
+def test_mixed_integer_float_errors_retain_exact_small_paired_difference():
+    base=2**63
+    first=np.array([base+1,base+1],dtype=np.uint64)
+    second=np.array([float(base),float(base)])
+    result=paired_block_interval(first,second,[0,1],repetitions=20)
+    assert result["mean_improvement"]==1.0
+    assert result["lower_95"]==result["upper_95"]==1.0
