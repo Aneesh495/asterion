@@ -132,20 +132,16 @@ def test_signed_block_cancellation_is_order_independent_and_matches_exact_oracle
     seed = 19
     repetitions = 127
     draws = np.random.default_rng(seed).integers(0, 2, size=(repetitions, 2))
-    samples = [
-        math.fsum(np.concatenate([first[blocks == i] for i in row]))
-        / sum(np.count_nonzero(blocks == i) for i in row)
-        for row in draws
-    ]
+    samples = []
+    for row in draws:
+        values = np.concatenate([first[blocks == i] for i in row])
+        samples.append(math.fsum(values) / len(values))
     expected = [1.0, *np.quantile(samples, [0.025, 0.975])]
     for order in ([0, 1, 2, 3], [0, 2, 1, 3], [3, 2, 1, 0]):
-        result = paired_block_interval(first[order], second[order], blocks[order], seed, repetitions)
-        np.testing.assert_allclose(
-            [result["mean_improvement"], result["lower_95"], result["upper_95"]],
-            expected,
-            rtol=1e-14,
-            atol=0.0,
-        )
+        a, b, c = first[order], second[order], blocks[order]
+        result = paired_block_interval(a, b, c, seed, repetitions)
+        got = [result["mean_improvement"], result["lower_95"], result["upper_95"]]
+        np.testing.assert_allclose(got, expected, rtol=1e-14, atol=0.0)
 
 
 def test_mixed_integer_float_errors_retain_exact_small_paired_difference():
