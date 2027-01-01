@@ -157,8 +157,10 @@ def author_descriptors(coordinates, numbers):
     for pair in sorted(pairs):
         with np.errstate(over="ignore", invalid="ignore"):
             distances = np.stack(
-                [np.hypot.reduce(coordinates[:, a] - coordinates[:, b], axis=1)
-                 for a, b in pairs[pair]],
+                [
+                    np.hypot.reduce(coordinates[:, a] - coordinates[:, b], axis=1)
+                    for a, b in pairs[pair]
+                ],
                 axis=1,
             )
         require(np.isfinite(distances).all(), "unrepresentable author coordinate separation")

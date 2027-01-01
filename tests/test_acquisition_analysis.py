@@ -1,5 +1,5 @@
-from types import SimpleNamespace
 from decimal import Decimal, localcontext
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -164,6 +164,7 @@ def test_paired_policies_rejects_missing_control_arm(policy_arrays):
             root, outcomes[1:], {"ethanol": SimpleNamespace(original_indices=np.arange(4))}
         )
 
+
 def _decimal_descriptor_distances(descriptors, selected):
     with localcontext() as context:
         context.prec = 1100
@@ -174,8 +175,10 @@ def _decimal_descriptor_distances(descriptors, selected):
             max((sum((value - center) ** 2 for value in col) / count).sqrt(), Decimal("0.000001"))
             for col, center in zip(zip(*rows), mean)
         ]
+
         def distance(i, j):
             return sum(((a - b) / s) ** 2 for a, b, s in zip(rows[i], rows[j], spread)).sqrt()
+
         nearest = [min(distance(i, j) for j in selected if j != i) for i in selected]
         pairwise = [distance(i, j) for i in selected for j in selected if i != j]
         return float(sum(nearest) / len(nearest)), float(sum(pairwise) / len(pairwise))
@@ -184,12 +187,16 @@ def _decimal_descriptor_distances(descriptors, selected):
 def test_descriptor_report_remains_finite_for_adjacent_extreme_values():
     high = 1e308
     adjacent = np.nextafter(high, np.inf)
-    descriptors = np.array([[high, -high, 2e-7], [adjacent, high, 4e-7],
-                            [np.nextafter(adjacent, np.inf), 0.0, 1e-7]])
+    descriptors = np.array(
+        [[high, -high, 2e-7], [adjacent, high, 4e-7], [np.nextafter(adjacent, np.inf), 0.0, 1e-7]]
+    )
     expected = _decimal_descriptor_distances(descriptors, [0, 1, 2])
     with np.errstate(over="ignore", invalid="ignore"):
         result = selected_diversity(descriptors, range(3), [0, 1, 2])
-    actual = [result["mean_nearest_descriptor_distance"], result["mean_pairwise_descriptor_distance"]]
+    actual = [
+        result["mean_nearest_descriptor_distance"],
+        result["mean_pairwise_descriptor_distance"],
+    ]
     print("Extreme descriptor observations:", actual, "decimal:", expected)
     np.testing.assert_allclose(actual, expected, rtol=1e-13, atol=0)
 
@@ -211,25 +218,43 @@ def test_verifier_reconstructs_extreme_finite_bond_lengths_without_square_overfl
     lengths = np.array([first, second, np.nextafter(second, np.inf)])
     coordinates = np.zeros((3, 2, 3))
     coordinates[:, 1, 0] = lengths
-    pool = CoordinatePool(np.array([6, 1]), coordinates, np.arange(3), "fixture", "bond", Chemistry())
+    pool = CoordinatePool(
+        np.array([6, 1]), coordinates, np.arange(3), "fixture", "bond", Chemistry()
+    )
     expected = _decimal_descriptor_distances(lengths[:, None], [0, 1, 2])
     with np.errstate(over="ignore", invalid="ignore"):
         descriptors = geometry_descriptors(pool, range(3))
     np.testing.assert_array_equal(descriptors[:, 0], lengths)
     saved = selected_diversity(descriptors, range(3), [0, 1, 2])
-    np.testing.assert_allclose([saved["mean_nearest_descriptor_distance"],
-                                saved["mean_pairwise_descriptor_distance"]], expected,
-                               rtol=1e-13, atol=0)
-    verify_diversity(saved, coordinates, pool.numbers, list(range(3)),
-                     ["bond:fixture:0", "bond:fixture:1", "bond:fixture:2"])
+    np.testing.assert_allclose(
+        [saved["mean_nearest_descriptor_distance"], saved["mean_pairwise_descriptor_distance"]],
+        expected,
+        rtol=1e-13,
+        atol=0,
+    )
+    verify_diversity(
+        saved,
+        coordinates,
+        pool.numbers,
+        list(range(3)),
+        ["bond:fixture:0", "bond:fixture:1", "bond:fixture:2"],
+    )
     saved["mean_pairwise_descriptor_distance"] *= 1.01
     with pytest.raises(IntegrityError, match="coordinate"):
-        verify_diversity(saved, coordinates, pool.numbers, list(range(3)),
-                         ["bond:fixture:0", "bond:fixture:1", "bond:fixture:2"])
+        verify_diversity(
+            saved,
+            coordinates,
+            pool.numbers,
+            list(range(3)),
+            ["bond:fixture:0", "bond:fixture:1", "bond:fixture:2"],
+        )
+
 
 def test_unrepresentable_physical_bond_length_is_rejected():
     coordinates = np.array([[[-np.finfo(float).max, 0, 0], [np.finfo(float).max, 0, 0]]])
-    pool = CoordinatePool(np.array([6, 1]), coordinates, np.arange(1), "fixture", "bond", Chemistry())
+    pool = CoordinatePool(
+        np.array([6, 1]), coordinates, np.arange(1), "fixture", "bond", Chemistry()
+    )
     with pytest.raises(ContractError, match="unrepresentable"):
         geometry_descriptors(pool, [0])
 
@@ -238,7 +263,11 @@ def test_descriptor_absolute_floor_is_not_replaced_by_relative_scaling():
     descriptors = np.array([[0.0, 0.0], [1e-220, 2e-7], [2e-220, 5e-7]])
     expected = _decimal_descriptor_distances(descriptors, [0, 2])
     result = selected_diversity(descriptors, range(3), [0, 2])
-    np.testing.assert_allclose([result["mean_nearest_descriptor_distance"],
-                                result["mean_pairwise_descriptor_distance"]], expected, rtol=1e-13, atol=0)
+    np.testing.assert_allclose(
+        [result["mean_nearest_descriptor_distance"], result["mean_pairwise_descriptor_distance"]],
+        expected,
+        rtol=1e-13,
+        atol=0,
+    )
     tiny = selected_diversity(descriptors[:, :1], range(3), [0, 2])
     assert tiny["mean_pairwise_descriptor_distance"] == pytest.approx(2e-214, rel=1e-13, abs=0)

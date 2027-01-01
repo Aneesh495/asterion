@@ -7,7 +7,12 @@ from asterion.contracts.errors import ContractError
 
 def standardize_descriptors(descriptors):
     values = np.asarray(descriptors, dtype=np.float64)
-    if values.ndim != 2 or not values.shape[0] or not values.shape[1] or not np.isfinite(values).all():
+    if (
+        values.ndim != 2
+        or not values.shape[0]
+        or not values.shape[1]
+        or not np.isfinite(values).all()
+    ):
         raise ContractError("standardization requires a nonempty finite descriptor matrix")
     # A power of two is exact for nearby representable normal values.
     # Subtract an anchor before averaging: averaging unit values near one

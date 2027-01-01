@@ -54,7 +54,9 @@ def choose(pool_rows, descriptor, revealed, count, policy, seed, uncertainty=Non
     distance = np.full(len(pool_rows), np.inf)
     if len(selected_indices):
         for index in selected_indices:
-            distance = np.minimum(distance, np.hypot.reduce(normalized - normalized[index], axis=-1))
+            distance = np.minimum(
+                distance, np.hypot.reduce(normalized - normalized[index], axis=-1)
+            )
     else:
         distance = np.hypot.reduce(normalized - normalized.mean(0), axis=-1)
     choices, recorded_scores, recorded_novelty = [], [], []
