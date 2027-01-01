@@ -58,3 +58,18 @@ class TestPredictionMetricAxes(unittest.TestCase):
         result = prediction_metrics(energy, force, target, force + 200, [0, 1])
         self.assertEqual(result["energy_rmse_eV"], 200.0)
         self.assertEqual(result["force_mae_eV_angstrom"], 200.0)
+
+    def test_integer_and_mixed_residuals_survive_large_common_offsets(self):
+        base = 2**63
+        u = np.array([base, base], dtype=np.uint64)
+        f = np.array([float(base), float(base)])
+        for targets in (u, f):
+            energy = np.array([base + 1, base + 3], dtype=np.uint64)
+            row = np.array([base + 1, base + 2, base + 3], dtype=np.uint64)
+            force = np.tile(row, (2, 1))
+            target_force = np.broadcast_to(targets[:, None], force.shape)
+            result = prediction_metrics(energy, force, targets, target_force, [0, 1, 2])
+            self.assertEqual(result["energy_mae_eV"], 2.0)
+            self.assertAlmostEqual(result["energy_rmse_eV"], np.sqrt(5.0))
+            self.assertEqual(result["geometry_force_mae"], [2.0, 2.0])
+            self.assertAlmostEqual(result["force_rmse_eV_angstrom"], np.sqrt(14.0 / 3.0))
