@@ -280,9 +280,7 @@ def simulate(
             gamma_dt = config.friction_per_fs * dt
             damping = np.exp(-gamma_dt)
             variance = -np.expm1(-2.0 * gamma_dt)
-            sigma = np.sqrt(
-                variance * BOLTZMANN_EV_K * config.temperature_K * ACCELERATION / mass
-            )
+            sigma = np.sqrt(variance * BOLTZMANN_EV_K * config.temperature_K * ACCELERATION / mass)
             noise = rng.normal(size=half_velocity.shape)
             noisy_velocity = damping * half_velocity + sigma[:, None] * noise
             heat += kinetic_energy(noisy_velocity, mass) - kinetic_energy(half_velocity, mass)

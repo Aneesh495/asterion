@@ -190,9 +190,7 @@ def replay_trajectory(directory: Path, tolerance=1e-9):
             decay = np.exp(-gamma_dt)
             variance = -np.expm1(-2.0 * gamma_dt)
             # Convert thermal SI velocities into angstrom/fs independently.
-            noise_scale = (
-                np.sqrt(variance * 1.380649e-23 * config["temperature_K"] / mass_kg) / 1e5
-            )
+            noise_scale = np.sqrt(variance * 1.380649e-23 * config["temperature_K"] / mass_kg) / 1e5
             middle_velocity = decay * first_velocity + noise_scale[:, None] * a["noise"][i + 1]
             expected_position = a["positions"][i] + 0.5 * dt * (first_velocity + middle_velocity)
             expected_velocity = middle_velocity + 0.5 * dt * acceleration[i + 1]
