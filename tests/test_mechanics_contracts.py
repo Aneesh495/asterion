@@ -259,7 +259,7 @@ def test_internal_temperature_resolves_representable_motion_under_large_boost(ex
     velocity = np.array([[base, -base, 0.0], [base + delta, -base - delta, 0.0]])
     mass = np.array([1.0, 2.0])
     unboosted = np.array([[0.0, 0.0, 0.0], [delta, -delta, 0.0]])
-    expected = (2.0/3.0) * (2.0*delta**2) * 1.66053906892e-27 * 1e10 / (3 * 1.380649e-23)
+    expected = (2.0 / 3.0) * (2.0 * delta**2) * 1.66053906892e-27 * 1e10 / (3 * 1.380649e-23)
     actual = temperature(velocity, mass)
     print(f"boost 2^{exponent}: internal T {actual:.17g} vs pairwise SI {expected:.17g}")
     np.testing.assert_allclose(actual / expected, 1.0, rtol=2e-14, atol=0)
