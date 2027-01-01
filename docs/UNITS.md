@@ -47,3 +47,7 @@ supplies a literal reference. Tests use exact dyadic velocity differences
 under boosts up to 2^40 and unequal masses. This is an arithmetic stress
 test of Galilean invariance, not a physically realistic trajectory at
 such velocities.
+
+Validation converts velocity and mass arrays to floating point before
+relative and mass-weighted arithmetic. A separate integer-input stress
+case checks that raw integer products cannot wrap before centering.

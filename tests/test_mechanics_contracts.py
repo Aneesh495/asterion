@@ -255,7 +255,7 @@ def test_internal_temperature_resolves_representable_motion_under_large_boost(ex
     # Pairwise identity: for two masses m1,m2, internal squared
     # velocity sum = m1*m2/(m1+m2) * |v1-v2|^2.
     base = float(2**exponent)
-    delta = float(2**(exponent - 52))
+    delta = float(2 ** (exponent - 52))
     velocity = np.array([[base, -base, 0.0], [base + delta, -base - delta, 0.0]])
     mass = np.array([1.0, 2.0])
     unboosted = np.array([[0.0, 0.0, 0.0], [delta, -delta, 0.0]])
@@ -264,3 +264,11 @@ def test_internal_temperature_resolves_representable_motion_under_large_boost(ex
     print(f"boost 2^{exponent}: internal T {actual:.17g} vs pairwise SI {expected:.17g}")
     np.testing.assert_allclose(actual / expected, 1.0, rtol=2e-14, atol=0)
     np.testing.assert_allclose(temperature(unboosted, mass) / expected, 1.0, rtol=2e-14, atol=0)
+
+
+def test_internal_temperature_integer_mass_products_do_not_wrap():
+    velocity = np.array([[2**32, 0, 0], [2**32 + 16, 0, 0]], dtype=np.int64)
+    mass = np.array([2**40, 2**41], dtype=np.int64)
+    reduced = 2.0**41 / 3.0
+    expected = reduced * 16.0**2 * 1.66053906892e-27 * 1e10 / (3 * 1.380649e-23)
+    np.testing.assert_allclose(temperature(velocity, mass) / expected, 1.0, rtol=2e-14, atol=0)
