@@ -315,3 +315,49 @@ def test_temperature_correlation_keeps_constant_short_and_zero_lag_contract():
     result = temperature_correlation([1.0, 2.0, 3.0, 4.0], maximum_lag=0)
     assert result["lags"] == [0] and result["correlation"] == [1.0]
     assert result["integrated_time_steps"] == 1.0
+
+
+@pytest.mark.parametrize("scale", [1e-200, 1e200, 1.0])
+def test_bond_streaming_moments_match_decimal_oracle_across_chunks(scale):
+    from decimal import Decimal, localcontext
+
+    # Multiple chunks and two Cartesian axes; the 3-4-5 distances are
+    # evaluated from the exact binary64 coordinates, not idealized inputs.
+    positions = np.zeros((135, 2, 3))
+    for i in range(len(positions)):
+        factor = (i % 3 + 1) * scale
+        positions[i, 1, :2] = (3 * factor, 4 * factor)
+    with localcontext() as ctx:
+        ctx.prec = 80
+        distances = []
+        for frame in positions:
+            squared = sum(Decimal.from_float(float(x)) ** 2 for x in frame[1])
+            distances.append(squared.sqrt())
+        mean = sum(distances) / len(distances)
+        std = (sum((x - mean) ** 2 for x in distances) / (len(distances) - 1)).sqrt()
+    report = bond_distribution(positions, np.array([6, 8]), [(0, 1, 1.0)])
+    row = report["species_pairs"]["6-8"]
+    assert row["sample_count"] == len(positions)
+    assert sum(row["histogram"]) + row["overflow"] + row["underflow"] == len(positions)
+    assert np.isfinite(row["mean_angstrom"]) and np.isfinite(row["sample_std_angstrom"])
+    assert row["sample_std_angstrom"] > 0
+    np.testing.assert_allclose(row["mean_angstrom"], float(mean), rtol=2e-14, atol=0)
+    np.testing.assert_allclose(row["sample_std_angstrom"], float(std), rtol=2e-14, atol=0)
+
+
+def test_bond_distance_outside_binary64_range_rejects_instead_of_reporting_infinity():
+    positions = np.array([[[-1e308, 0.0, 0.0], [1e308, 0.0, 0.0]]])
+    with pytest.raises(ContractError, match="bond distance"):
+        bond_distribution(positions, np.array([6, 8]), [(0, 1, 1.0)])
+
+
+def test_bond_moment_verifier_detects_false_zero_at_tiny_scale():
+    from asterion.artifacts.dynamics_study import _reference_bond_norm, _verify_bond_moments
+
+    vectors = np.array([[3e-200, 4e-200, 0.0], [6e-200, 8e-200, 0.0]])
+    distances = _reference_bond_norm(vectors)
+    row = {"mean_angstrom": 7.5e-200, "sample_std_angstrom": 5e-200 / np.sqrt(2)}
+    _verify_bond_moments(row, distances)
+    row["sample_std_angstrom"] = 0.0
+    with pytest.raises(IntegrityError, match="false bond-distance variation"):
+        _verify_bond_moments(row, distances)

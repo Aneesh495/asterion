@@ -53,7 +53,7 @@ def temperature_correlation(values, maximum_lag=200):
 
 
 def bond_distribution(positions, numbers, bonds):
-    positions, numbers = np.asarray(positions), np.asarray(numbers)
+    positions, numbers = np.asarray(positions, dtype=float), np.asarray(numbers)
     if positions.ndim != 3 or positions.shape[1:] != (len(numbers), 3) or not len(positions):
         raise ContractError("bond distribution requires completed Cartesian frames")
     if not np.isfinite(positions).all():
@@ -70,18 +70,32 @@ def bond_distribution(positions, numbers, bonds):
         indices = np.asarray(pairs, dtype=int)
         histogram = np.zeros(len(bins) - 1, dtype=np.int64)
         count, mean, m2, underflow, overflow = 0, 0.0, 0.0, 0, 0
+        scale = 0.0
         chunk = max(1, min(128, 262144 // len(pairs)))
         for begin in range(0, len(positions), chunk):
             xyz = positions[begin : begin + chunk]
-            distance = np.linalg.norm(
-                xyz[:, indices[:, 0]] - xyz[:, indices[:, 1]], axis=2
-            ).reshape(-1)
-            local_count, local_mean = len(distance), float(distance.mean())
-            local_m2 = float(np.sum((distance - local_mean) ** 2))
+            # hypot avoids squaring physical-scale coordinates. A true
+            # out-of-range distance cannot be represented by the report.
+            with np.errstate(over="ignore", under="ignore"):
+                difference = xyz[:, indices[:, 0]] - xyz[:, indices[:, 1]]
+                distance = np.hypot.reduce(difference, axis=2).reshape(-1)
+            if not np.isfinite(distance).all():
+                raise ContractError("bond distance exceeds finite floating-point range")
+            # Maintain moments in units of the largest distance seen. When
+            # that scale increases, rebase earlier moments before merging.
+            new_scale = max(scale, float(distance.max()))
+            if new_scale > scale:
+                ratio = scale / new_scale
+                mean *= ratio
+                m2 *= ratio * ratio
+                scale = new_scale
+            bounded = distance / scale if scale else distance
+            local_count, local_mean = len(bounded), float(bounded.mean())
+            local_m2 = float(np.sum((bounded - local_mean) ** 2))
             delta = local_mean - mean
             combined = count + local_count
-            m2 += local_m2 + delta * delta * count * local_count / combined
-            mean += delta * local_count / combined
+            m2 += local_m2 + delta * delta * (count / combined) * local_count
+            mean += delta * (local_count / combined)
             count = combined
             histogram += np.histogram(distance, bins)[0]
             underflow += int((distance < bins[0]).sum())
@@ -92,8 +106,8 @@ def bond_distribution(positions, numbers, bonds):
             "histogram": histogram.tolist(),
             "underflow": underflow,
             "overflow": overflow,
-            "mean_angstrom": mean,
-            "sample_std_angstrom": float(np.sqrt(m2 / (count - 1))) if count > 1 else None,
+            "mean_angstrom": scale * mean,
+            "sample_std_angstrom": scale * float(np.sqrt(m2 / (count - 1))) if count > 1 else None,
         }
     return {"bin_edges_angstrom": bins.tolist(), "species_pairs": result}
 
