@@ -91,10 +91,20 @@ def conformal_parameters(scores, errors, alpha):
     # Split-conformal coverage of 1 - alpha needs the ceil((n + 1)(1 - alpha))-th ratio. When that
     # rank exceeds n, no finite multiplier carries the guarantee, so refuse rather than fall back
     # to the largest ratio (which only guarantees n / (n + 1) coverage).
-    rank = int(np.ceil((len(ratios) + 1) * (1 - alpha)))
+    # A binary float immediately below a finite-sample boundary can round
+    # (n+1)*(1-alpha) down to the boundary integer. Use its exact ratio,
+    # preserving the requested coverage rather than silently dropping a rank.
+    try:
+        numerator, denominator = alpha.as_integer_ratio()
+    except (AttributeError, OverflowError, ValueError) as error:
+        raise ContractError("coverage target must be a finite real number") from error
+    if not 0 < numerator < denominator:
+        raise ContractError("coverage target must lie strictly between zero and one")
+    complement = denominator - numerator
+    rank = ((len(ratios) + 1) * complement + denominator - 1) // denominator
     if rank > len(ratios):
         raise ContractError(
             f"{len(ratios)} calibration geometries cannot certify {1 - alpha:.0%} coverage; "
-            f"at least {int(np.ceil((1 - alpha) / alpha))} are required"
+            f"at least {(complement + numerator - 1) // numerator} are required"
         )
     return float(np.sort(ratios)[rank - 1]), floor
