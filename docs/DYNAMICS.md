@@ -98,3 +98,27 @@ including three scales across multiple chunks. These finite-path
 statistics do not establish independent frames or equilibrium sampling.
 
 The report verifier independently scales Cartesian vectors before taking their norm and compares the resulting moments in normalized units, allowing only a small floating-point roundoff floor rather than an absolute physical-distance tolerance that would hide false zeros at tiny scales.
+
+
+### Scale-safe finite temperature report verification
+
+The physical-series producer computes the mean from a normalized sum.
+For the sample standard deviation it translates by one retained sample
+before rescaling residuals, so a one-ULP change on a large baseline is
+not discarded by normalizing that baseline first. If subtraction itself
+overflows, the values are scaled before translating. The desired
+standard deviation is recovered by multiplying the bounded centered
+norm by the retained physical scales, without squaring the original
+Kelvin values. A genuinely unrepresentable result is rejected.
+
+The report checker independently anchors at the largest-magnitude sample
+and uses compensated sums and overlap-specific dot products. It verifies
+the sample moments in physical units with relative and bounded ULP
+tolerances, rather than accepting an arbitrary fixed absolute error in
+Kelvin. Constant and short paths cannot invent lags or a correlation
+time. Native tests compare exact rational means, centered lag products
+and decimal sample standard deviations for synthetic finite extreme
+scales, including adjacent large values and subnormals. The verifier
+fixture alters only the diagnostic temperature series after obtaining
+valid geometry/velocity replay evidence; it does not claim that the
+modified synthetic path is a physically valid trajectory.

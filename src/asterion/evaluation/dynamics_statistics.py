@@ -1,10 +1,39 @@
 """Observe finite paths without claiming equilibrium or independent frames."""
 
+import math
+
 import numpy as np
 
 from asterion.artifacts.io import file_hash, read_json, write_json
 from asterion.contracts.errors import ContractError
 from asterion.evaluation.replay import replay_trajectory
+
+
+def temperature_moments(values):
+    """Finite mean and sample standard deviation without physical-scale squares."""
+    values = np.asarray(values, dtype=float)
+    if values.ndim != 1 or not len(values) or not np.isfinite(values).all():
+        raise ContractError("temperature moments require a finite nonempty time series")
+    scale = float(np.max(np.abs(values)))
+    bounded = values / scale if scale else values
+    mean = scale * (math.fsum(bounded) / len(values))
+    if len(values) == 1:
+        return mean, None
+    with np.errstate(over="ignore"):
+        residuals = values - values[0]
+    factor = 1.0
+    if not np.isfinite(residuals).all():
+        residuals = bounded - bounded[0]
+        factor = scale
+    spread = float(np.max(np.abs(residuals)))
+    if spread == 0:
+        return mean, 0.0
+    normalized = residuals / spread
+    centered = normalized - normalized.mean()
+    std = factor * (spread * float(np.sqrt(np.dot(centered, centered) / (len(values) - 1))))
+    if not math.isfinite(mean) or not math.isfinite(std):
+        raise ContractError("temperature moments exceed finite floating-point range")
+    return mean, std
 
 
 def temperature_correlation(values, maximum_lag=200):
@@ -152,13 +181,14 @@ def analyze_trajectory(directory):
         * np.linalg.norm(angular_terms, axis=2).sum(axis=1).max()
     )
     temperature = arrays["temperature"][1:]
+    temperature_mean, temperature_std = temperature_moments(temperature)
     result.update(
         available=True,
         source_trajectory_sha256=file_hash(directory / "trajectory.npz"),
         sample_frames=len(temperature),
         initial_frame_excluded=True,
-        temperature_mean_K=float(temperature.mean()),
-        temperature_sample_std_K=float(temperature.std(ddof=1)) if len(temperature) > 1 else None,
+        temperature_mean_K=temperature_mean,
+        temperature_sample_std_K=temperature_std,
         temperature_correlation=temperature_correlation(temperature),
         maximum_center_of_mass_displacement_angstrom=float(
             np.linalg.norm(center - center[0], axis=1).max()

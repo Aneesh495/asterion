@@ -14,6 +14,7 @@ from asterion.evaluation.dynamics_statistics import (
     bond_distribution,
     matched_timestep_observations,
     temperature_correlation,
+    temperature_moments,
 )
 from asterion.evaluation.replay import replay_trajectory
 from asterion.training.dynamics_study import study_protocol
@@ -439,3 +440,29 @@ def test_constant_tiny_temperature_report_cannot_claim_false_zero_mean(path_stat
     statistics["temperature_mean_K"] = 0.0
     with pytest.raises(IntegrityError, match="false time-averaged temperature"):
         verify_statistics(directory, statistics, replay)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        np.array([1, 3, 2, 5, 4, 8], dtype=float) * 1e200,
+        np.array([1, 3, 2, 5, 4, 8], dtype=float) * 1e-200,
+        np.array([1, 3, 2, 5, 4, 8], dtype=float) * 1e-320,
+        1e200 + np.array([1, 3, 2, 5, 4, 8], dtype=float) * np.spacing(1e200),
+        np.array([-1e308, 1e308, -5e307, 5e307, 0.0, 1e308]),
+    ],
+)
+def test_temperature_moments_match_exact_retained_samples(values):
+    mean, std, _ = _exact_temperature_report(values)
+    actual_mean, actual_std = temperature_moments(values)
+    np.testing.assert_allclose(actual_mean, mean, rtol=3e-14, atol=0)
+    # At subnormal scales the last representable unit can dominate relative
+    # error. Compare within two raw float steps, not a physical absolute floor.
+    allowance = 2 * abs(np.spacing(std))
+    np.testing.assert_allclose(actual_std, std, rtol=3e-14, atol=allowance)
+    assert actual_std > 0
+
+
+def test_single_and_constant_temperature_moments():
+    assert temperature_moments([1e-200]) == (1e-200, None)
+    assert temperature_moments([1e200] * 5) == (1e200, 0.0)
