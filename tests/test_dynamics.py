@@ -108,3 +108,31 @@ def test_uncertainty_policy_rejects_missing_score(tmp_path):
         ValidityPolicy(maximum_uncertainty=1.0),
     )
     assert result["status"] == "failed" and result["reason"] == "uncertainty-unavailable"
+
+
+@pytest.mark.parametrize("friction", [1e-20, 1e-17, 0.01, 1000.0])
+def test_ou_thermal_variance_retains_weak_coupling(tmp_path, friction):
+    import math
+    from asterion.dynamics.analytic import ForceResult
+
+    numbers = np.array([6, 1])
+    positions = np.array([[0.0, 0.0, 0.0], [3.0, 0.0, 0.0]])
+    config = SimulationConfig(steps=1, timestep_fs=1.0, ensemble="NVT",
+                              friction_per_fs=friction, temperature_K=300.0, seed=11)
+    run = tmp_path / "ou"
+    def free(x, _):
+        return ForceResult(0.0, np.zeros_like(x))
+    record = simulate(free, numbers, positions, np.zeros_like(positions), run, config)
+    assert record["completed_steps"] == 1
+    # Independent one-step SI solution for a free atom starting at rest.
+    variance = -math.expm1(-2.0 * friction)
+    mass_kg = np.array([12.011, 1.008]) * 1.66053906892e-27
+    sigma = np.sqrt(variance * 1.380649e-23 * 300.0 / mass_kg) / 1e5
+    with np.load(run / "trajectory.npz") as data:
+        expected = sigma[:, None] * data["noise"][-1]
+        assert np.linalg.norm(expected) > 0
+        actual = data["velocities"][-1]
+        print(f"OU friction={friction:g}: observed={np.linalg.norm(actual):.17g}, expected={np.linalg.norm(expected):.17g}")
+        np.testing.assert_allclose(actual, expected, rtol=2e-13, atol=0.0)
+        np.testing.assert_allclose(data["positions"][-1], positions + 0.5 * expected, rtol=0, atol=5e-15)
+    assert replay_trajectory(run, tolerance=1e-13)["completed_steps"] == 1

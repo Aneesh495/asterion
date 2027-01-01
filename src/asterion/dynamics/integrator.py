@@ -275,9 +275,13 @@ def simulate(
                 state.velocities + 0.5 * dt * ACCELERATION * state.forces / mass[:, None]
             )
             middle_position = state.positions + 0.5 * dt * half_velocity
-            damping = np.exp(-config.friction_per_fs * dt)
+            # The OU variance is 1-exp(-2 gamma dt). expm1 retains
+            # weak thermal coupling when the damping itself rounds to one.
+            gamma_dt = config.friction_per_fs * dt
+            damping = np.exp(-gamma_dt)
+            variance = -np.expm1(-2.0 * gamma_dt)
             sigma = np.sqrt(
-                (1 - damping**2) * BOLTZMANN_EV_K * config.temperature_K * ACCELERATION / mass
+                variance * BOLTZMANN_EV_K * config.temperature_K * ACCELERATION / mass
             )
             noise = rng.normal(size=half_velocity.shape)
             noisy_velocity = damping * half_velocity + sigma[:, None] * noise
