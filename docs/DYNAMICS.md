@@ -75,3 +75,7 @@ declared float64 roundoff scale: 64N times machine epsilon times the largest sum
 atomic angular-momentum norms. The checker derives this scale independently. Changes below that
 scale are marked unresolved; a small printed residual does not establish precision beyond its
 retained input arithmetic.
+
+### Finite-path temperature autocorrelation
+
+Given a finite sequence \(T_i\), the diagnostic uses the centered lag-product mean divided by the centered second moment (each lag uses its own overlap count). This ratio is invariant under a common nonzero scale and translation. Directly squaring temperatures or deviations can overflow or underflow even when every input and every desired ratio is finite. The implementation first subtracts a representable anchor (so one-ULP differences on a large baseline survive), scales the residuals into a bounded range, and then centers. When the original subtraction would overflow, it scales the operands before subtracting. For a nonconstant sequence this preserves the ratio without squaring the original physical scale. The positive-sequence integrated-time summary stops at the first nonpositive lag; constant and fewer-than-four-frame sequences are unavailable. This is a finite-path diagnostic, not an equilibrium, effective sample-size, or independent-frame guarantee. The native test compares all four lag ratios to exact rational arithmetic on the actual representable samples, including subnormal and large values, plus ordinary and constant controls.
