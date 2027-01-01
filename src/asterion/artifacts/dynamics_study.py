@@ -17,6 +17,43 @@ def agree(actual, expected, message):
     require(np.allclose(actual, expected, atol=1e-12, rtol=1e-9), message)
 
 
+def _reference_bond_norm(delta):
+    # Independently scale each Cartesian vector before its squared norm.
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        scale = np.max(np.abs(delta), axis=-1)
+        require(np.isfinite(scale).all(), "bond distance exceeds finite range")
+        safe_scale = np.where(scale == 0, 1.0, scale)
+        norm = scale * np.sqrt(np.sum((delta / safe_scale[..., None]) ** 2, axis=-1))
+    require(np.isfinite(norm).all(), "bond distance exceeds finite range")
+    return norm
+
+
+def _verify_bond_moments(row, distances):
+    scale = float(distances.max())
+    bounded = distances / scale if scale else distances
+    mean = float(bounded.mean())
+    # Relative tolerance in normalized units also detects false zero at
+    # tiny physical scales; allow only a small floating-point roundoff floor.
+    tolerance = 8 * np.finfo(float).eps
+    divisor = scale if scale else 1.0
+    require(
+        np.isclose(row["mean_angstrom"] / divisor, mean, atol=tolerance, rtol=1e-9),
+        "false bond-distance mean",
+    )
+    if len(distances) > 1:
+        require(
+            np.isclose(
+                row["sample_std_angstrom"] / divisor,
+                bounded.std(ddof=1),
+                atol=tolerance,
+                rtol=1e-9,
+            ),
+            "false bond-distance variation",
+        )
+    else:
+        require(row["sample_std_angstrom"] is None, "single bond sample invents variation")
+
+
 def verify_statistics(directory, saved, replay):
     metadata = read_json(directory / "trajectory.json")
     require(
@@ -149,7 +186,7 @@ def verify_statistics(directory, saved, replay):
     for key, pairs in groups.items():
         distances = np.concatenate(
             [
-                np.linalg.norm(raw["positions"][1:, a] - raw["positions"][1:, b], axis=1)
+                _reference_bond_norm(raw["positions"][1:, a] - raw["positions"][1:, b])
                 for a, b in pairs
             ]
         )
@@ -162,13 +199,7 @@ def verify_statistics(directory, saved, replay):
             and row["overflow"] == int((distances > 6).sum()),
             "bond-distance distribution omits physical samples",
         )
-        agree(row["mean_angstrom"], distances.mean(), "false bond-distance mean")
-        if len(distances) > 1:
-            agree(
-                row["sample_std_angstrom"], distances.std(ddof=1), "false bond-distance variation"
-            )
-        else:
-            require(row["sample_std_angstrom"] is None, "single bond sample invents variation")
+        _verify_bond_moments(row, distances)
 
 
 def verify_dynamics_study(root, path, config, source, models, owners, datasets):

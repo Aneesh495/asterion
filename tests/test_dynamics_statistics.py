@@ -349,3 +349,15 @@ def test_bond_distance_outside_binary64_range_rejects_instead_of_reporting_infin
     positions = np.array([[[-1e308, 0.0, 0.0], [1e308, 0.0, 0.0]]])
     with pytest.raises(ContractError, match="bond distance"):
         bond_distribution(positions, np.array([6, 8]), [(0, 1, 1.0)])
+
+
+def test_bond_moment_verifier_detects_false_zero_at_tiny_scale():
+    from asterion.artifacts.dynamics_study import _reference_bond_norm, _verify_bond_moments
+
+    vectors = np.array([[3e-200, 4e-200, 0.0], [6e-200, 8e-200, 0.0]])
+    distances = _reference_bond_norm(vectors)
+    row = {"mean_angstrom": 7.5e-200, "sample_std_angstrom": 5e-200 / np.sqrt(2)}
+    _verify_bond_moments(row, distances)
+    row["sample_std_angstrom"] = 0.0
+    with pytest.raises(IntegrityError, match="false bond-distance variation"):
+        _verify_bond_moments(row, distances)

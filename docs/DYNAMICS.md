@@ -79,3 +79,22 @@ retained input arithmetic.
 ### Finite-path temperature autocorrelation
 
 Given a finite sequence \(T_i\), the diagnostic uses the centered lag-product mean divided by the centered second moment (each lag uses its own overlap count). This ratio is invariant under a common nonzero scale and translation. Directly squaring temperatures or deviations can overflow or underflow even when every input and every desired ratio is finite. The implementation first subtracts a representable anchor (so one-ULP differences on a large baseline survive), scales the residuals into a bounded range, and then centers. When the original subtraction would overflow, it scales the operands before subtracting. For a nonconstant sequence this preserves the ratio without squaring the original physical scale. The positive-sequence integrated-time summary stops at the first nonpositive lag; constant and fewer-than-four-frame sequences are unavailable. This is a finite-path diagnostic, not an equilibrium, effective sample-size, or independent-frame guarantee. The native test compares all four lag ratios to exact rational arithmetic on the actual representable samples, including subnormal and large values, plus ordinary and constant controls.
+
+### Streaming bond-distance moments
+
+The Cartesian norm uses hypot reduction rather than squaring each
+component in physical units. Each species-pair accumulator keeps a
+running scale s equal to the largest observed distance; its stored mean
+and centered sum of squares are in units of s and s². When the scale grows,
+multiply the retained mean by s_old/s_new and the centered sum by its
+square, then merge the next bounded chunk using the parallel centered
+moment identity. Only the final mean and sample standard deviation are
+converted back to angstroms. Histogram bins count the original distances;
+finite inputs whose true norm exceeds representable range are rejected.
+Working storage remains bounded by the existing chunk and pair limits.
+The regression oracle computes Cartesian distances and sample moments
+using decimal arithmetic on the exact retained binary64 coordinates,
+including three scales across multiple chunks. These finite-path
+statistics do not establish independent frames or equilibrium sampling.
+
+The report verifier independently scales Cartesian vectors before taking their norm and compares the resulting moments in normalized units, allowing only a small floating-point roundoff floor rather than an absolute physical-distance tolerance that would hide false zeros at tiny scales.
