@@ -11,9 +11,19 @@ def temperature_correlation(values, maximum_lag=200):
     values = np.asarray(values, dtype=float)
     if values.ndim != 1 or not len(values) or not np.isfinite(values).all():
         raise ContractError("temperature correlation requires a finite nonempty time series")
-    centered = values - values.mean()
-    variance = float(np.mean(centered**2))
-    if variance == 0 or len(values) < 4:
+    if isinstance(maximum_lag, (bool, np.bool_)) or not isinstance(maximum_lag, (int, np.integer)):
+        raise ContractError("maximum_lag must be a nonnegative integer")
+    if maximum_lag < 0:
+        raise ContractError("maximum_lag must be a nonnegative integer")
+    # Translation first preserves adjacent representable values on a large baseline.
+    # Only fall back to scaling the original operands when subtraction overflows.
+    with np.errstate(over="ignore"):
+        residuals = values - values[0]
+    if not np.isfinite(residuals).all():
+        bounded = values / np.max(np.abs(values))
+        residuals = bounded - bounded[0]
+    scale = float(np.max(np.abs(residuals)))
+    if scale == 0 or len(values) < 4:
         return {
             "available": False,
             "reason": "constant-or-short-series",
@@ -21,6 +31,9 @@ def temperature_correlation(values, maximum_lag=200):
             "correlation": [],
             "integrated_time_steps": None,
         }
+    bounded = residuals / scale
+    centered = bounded - bounded.mean()
+    variance = float(np.mean(centered**2))
     lags = list(range(min(maximum_lag, len(values) // 2) + 1))
     correlation = [
         float(np.mean(centered[: len(values) - lag] * centered[lag:]) / variance) for lag in lags
