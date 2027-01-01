@@ -182,6 +182,7 @@ def test_calibration_fit_refuses_unattainable_adjacent_float_coverage():
             [f"g:{i}" for i in range(19)],
         )
 
+
 def test_calibration_positive_subnormal_ratio_cannot_authorize_zero_bound():
     scores = np.full(19, 1e308)
     errors = np.full(19, np.nextafter(0.0, 1.0))
