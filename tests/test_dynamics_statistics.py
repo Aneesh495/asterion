@@ -334,7 +334,7 @@ def test_bond_streaming_moments_match_decimal_oracle_across_chunks(scale):
             for frame in positions
         ]
         mean = sum(distances) / len(distances)
-        std = (sum((x - mean) ** 2 for x in distances) / (len(distances)-1)).sqrt()
+        std = (sum((x - mean) ** 2 for x in distances) / (len(distances) - 1)).sqrt()
     row = bond_distribution(positions, np.array([6, 8]), [(0, 1, 1.0)])["species_pairs"]["6-8"]
     assert row["sample_count"] == len(positions)
     assert sum(row["histogram"]) + row["overflow"] + row["underflow"] == len(positions)
@@ -345,6 +345,6 @@ def test_bond_streaming_moments_match_decimal_oracle_across_chunks(scale):
 
 
 def test_bond_distance_outside_binary64_range_rejects_instead_of_reporting_infinity():
-    positions = np.array([[[-1e308, 0., 0.], [1e308, 0., 0.]]])
+    positions = np.array([[[-1e308, 0.0, 0.0], [1e308, 0.0, 0.0]]])
     with pytest.raises(ContractError, match="bond distance"):
         bond_distribution(positions, np.array([6, 8]), [(0, 1, 1.0)])
