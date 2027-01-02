@@ -28,6 +28,18 @@ def geometry_edges(batch: Batch, source: torch.Tensor, target: torch.Tensor) -> 
     return Edges(source, target, vector, distance, batch.graph[target])
 
 
+def _inside_radius(delta: torch.Tensor, radius: float) -> torch.Tensor:
+    """Strict squared distance predicate shared by direct and cached topology.
+
+    Coordinates are promoted before subtraction by callers; topology does
+    not depend on the rounded differentiable norm or on the model dtype.
+    """
+    limit = radius * radius
+    if not math.isfinite(limit) or limit == 0.0:
+        return (delta / radius).square().sum(-1) < 1.0
+    return delta.square().sum(-1) < limit
+
+
 class RadiusGraph:
     """Blocked all-pairs graph with lexicographic (target,source) directed edges."""
 
@@ -41,7 +53,7 @@ class RadiusGraph:
 
     def topology(self, batch: Batch):
         batch.validate(self.max_atoms)
-        positions = batch.positions.detach()
+        positions = batch.positions.detach().to(torch.float64)
         sources = []
         targets = []
         total = 0
@@ -50,8 +62,7 @@ class RadiusGraph:
             for offset in range(begin, end, self.block_size):
                 stop = min(end, offset + self.block_size)
                 delta = positions[begin:end][None] - positions[offset:stop][:, None]
-                squared = (delta**2).sum(-1)
-                target, source = torch.where(squared < self.cutoff**2)
+                target, source = torch.where(_inside_radius(delta, self.cutoff))
                 source, target = source + begin, target + offset
                 keep = source != target
                 source, target = source[keep], target[keep]
@@ -73,8 +84,8 @@ class NeighborCache:
     """A topology owner, never an owner of differentiable distance tensors."""
 
     def __init__(self, cutoff: float, skin: float = 0.5, maximum_edges=2_000_000):
-        if skin <= 0:
-            raise ContractError("neighbor skin must be positive")
+        if not math.isfinite(cutoff) or cutoff <= 0 or not math.isfinite(skin) or skin <= 0:
+            raise ContractError("neighbor cutoff and skin must be finite and positive")
         self.builder = RadiusGraph(cutoff + skin, maximum_edges)
         self.cutoff = cutoff
         self.skin = skin
@@ -101,11 +112,9 @@ class NeighborCache:
         )
         if valid:
             assert self.reference is not None
-            moved = torch.linalg.vector_norm(
-                batch.positions.detach() - self.reference, dim=-1
-            ).max()
+            moved = batch.positions.detach().to(torch.float64) - self.reference.to(torch.float64)
             # Each endpoint may move skin/2. Equality rebuilds to avoid floating boundary ambiguity.
-            valid = bool(moved < self.skin / 2)
+            valid = bool(_inside_radius(moved, self.skin / 2).all())
         if not valid:
             self.indices = self.builder.topology(batch)
             self.reference = batch.positions.detach().clone()
@@ -113,6 +122,7 @@ class NeighborCache:
             self.graph = batch.graph.clone()
             self.rebuilds += 1
         assert self.indices is not None
-        edges = geometry_edges(batch, *self.indices)
-        active = edges.distance.detach() < self.cutoff
-        return geometry_edges(batch, edges.source[active], edges.target[active])
+        source, target = self.indices
+        positions = batch.positions.detach().to(torch.float64)
+        active = _inside_radius(positions[source] - positions[target], self.cutoff)
+        return geometry_edges(batch, source[active], target[active])

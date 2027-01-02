@@ -74,3 +74,49 @@ def test_cutoff_second_derivatives(radius):
     first = torch.autograd.grad(value.sum(), r, create_graph=True)[0]
     second = torch.autograd.grad(first.sum(), r)[0]
     assert first.abs().max() < 1e-12 and second.abs().max() < 1e-12
+
+
+@pytest.mark.parametrize(
+    "delta",
+    [
+        [3.0, float(np.nextafter(np.float32(4), np.float32(-np.inf))), 0.0],
+        [3.0, 4.0, 0.0],
+        [3.0, float(np.nextafter(np.float32(4), np.float32(np.inf))), 0.0],
+        [float(np.nextafter(np.float32(5), np.float32(-np.inf))), 0.0, 0.0],
+        [5.0, 0.0, 0.0],
+        [float(np.nextafter(np.float32(5), np.float32(np.inf))), 0.0, 0.0],
+        [float(np.nextafter(np.float32(3), np.float32(-np.inf))), 4.0, 0.0],
+        [float(np.nextafter(np.float32(3), np.float32(np.inf))), 4.0, 0.0],
+    ],
+)
+def test_float32_radius_boundary_agrees_with_cached_graph(delta):
+    from fractions import Fraction
+
+    geometry = Geometry(np.ones(2, dtype=int), np.array([[0.0, 0.0, 0.0], delta]), "boundary")
+    batch = collate([geometry], dtype=torch.float32)
+    # Compare exact squared distances of the *stored* binary32 values.
+    squared = sum(
+        (Fraction(float(a)) - Fraction(float(b))) ** 2
+        for a, b in zip(batch.positions[0], batch.positions[1])
+    )
+    expected = 2 if squared < 25 else 0
+    direct = RadiusGraph(5.0)(batch)
+    cache = NeighborCache(5.0, 0.4)
+    cached = cache(batch)
+    assert (direct.size, cached.size) == (expected, expected)
+    assert torch.equal(direct.source, cached.source)
+    assert torch.equal(direct.target, cached.target)
+    # A geometry within the skin can cross the active cutoff without a
+    # topology rebuild; both paths still choose the same directed edges.
+    moved = replace(geometry, positions=np.array([[0.0, 0.0, 0.0], [3.0, 4.01, 0.0]]))
+    moved_batch = collate([moved], dtype=torch.float32)
+    assert cache(moved_batch).size == RadiusGraph(5.0)(moved_batch).size
+    expected_rebuilds = 2 if abs(delta[0] - 3.0) > 0.2 else 1
+    assert cache.rebuilds == expected_rebuilds
+
+
+def test_neighbor_cache_validates_active_cutoff_not_only_buffered_cutoff():
+    with pytest.raises(ContractError):
+        NeighborCache(-0.1, skin=0.5)
+    with pytest.raises(ContractError):
+        NeighborCache(0.0, skin=0.5)
