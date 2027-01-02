@@ -28,3 +28,32 @@ def test_genuine_force_loss_double_backward(model, geometry):
     assert gradient > 1e-12
     optimizer.step()
     assert any(not torch.equal(before[k], p.detach()) for k, p in model.named_parameters())
+
+
+def test_quintic_cutoff_preserves_value_and_derivatives_near_boundary():
+    from asterion.graphs.radial import smooth_cutoff
+
+    failures = []
+    for dtype, tolerance in ((torch.float32, 2e-5), (torch.float64, 2e-11)):
+        for cutoff in (1.0, 3.5):
+            end = torch.tensor(cutoff, dtype=dtype)
+            interior = torch.nextafter(end, torch.tensor(0.0, dtype=dtype))
+            distances = torch.tensor([0.1 * cutoff, 0.5 * cutoff, 0.9 * cutoff,
+                                      0.9999 * cutoff, interior.item(), cutoff],
+                                     dtype=dtype, requires_grad=True)
+            observed = smooth_cutoff(distances, cutoff)
+            gradient = torch.autograd.grad(observed.sum(), distances, create_graph=True)[0]
+            curvature = torch.autograd.grad(gradient.sum(), distances)[0]
+            for d, got, first, second in zip(distances.tolist(), observed.tolist(),
+                                              gradient.tolist(), curvature.tolist()):
+                u = d / cutoff
+                r = (cutoff - d) / cutoff
+                expected = r**3 * (1 + 3*u + 6*u*u)
+                slope = -30*u*u*r*r / cutoff
+                bend = -60*u*r*(1 - 2*u) / (cutoff*cutoff)
+                for label, actual, reference in (("value", got, expected),
+                                                ("gradient", first, slope),
+                                                ("curvature", second, bend)):
+                    if abs(actual-reference) > tolerance * abs(reference):
+                        failures.append((str(dtype), cutoff, d, label, actual, reference))
+    assert not failures, failures
