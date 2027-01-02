@@ -76,16 +76,19 @@ def test_cutoff_second_derivatives(radius):
     assert first.abs().max() < 1e-12 and second.abs().max() < 1e-12
 
 
-@pytest.mark.parametrize("delta", [
-    [3.0, float(np.nextafter(np.float32(4), np.float32(-np.inf))), 0.0],
-    [3.0, 4.0, 0.0],
-    [3.0, float(np.nextafter(np.float32(4), np.float32(np.inf))), 0.0],
-    [float(np.nextafter(np.float32(5), np.float32(-np.inf))), 0.0, 0.0],
-    [5.0, 0.0, 0.0],
-    [float(np.nextafter(np.float32(5), np.float32(np.inf))), 0.0, 0.0],
-    [float(np.nextafter(np.float32(3), np.float32(-np.inf))), 4.0, 0.0],
-    [float(np.nextafter(np.float32(3), np.float32(np.inf))), 4.0, 0.0],
-])
+@pytest.mark.parametrize(
+    "delta",
+    [
+        [3.0, float(np.nextafter(np.float32(4), np.float32(-np.inf))), 0.0],
+        [3.0, 4.0, 0.0],
+        [3.0, float(np.nextafter(np.float32(4), np.float32(np.inf))), 0.0],
+        [float(np.nextafter(np.float32(5), np.float32(-np.inf))), 0.0, 0.0],
+        [5.0, 0.0, 0.0],
+        [float(np.nextafter(np.float32(5), np.float32(np.inf))), 0.0, 0.0],
+        [float(np.nextafter(np.float32(3), np.float32(-np.inf))), 4.0, 0.0],
+        [float(np.nextafter(np.float32(3), np.float32(np.inf))), 4.0, 0.0],
+    ],
+)
 def test_float32_radius_boundary_agrees_with_cached_graph(delta):
     from fractions import Fraction
 
@@ -105,7 +108,7 @@ def test_float32_radius_boundary_agrees_with_cached_graph(delta):
     assert torch.equal(direct.target, cached.target)
     # A geometry within the skin can cross the active cutoff without a
     # topology rebuild; both paths still choose the same directed edges.
-    moved = replace(geometry, positions=np.array([[0., 0., 0.], [3., 4.01, 0.]]))
+    moved = replace(geometry, positions=np.array([[0.0, 0.0, 0.0], [3.0, 4.01, 0.0]]))
     moved_batch = collate([moved], dtype=torch.float32)
     assert cache(moved_batch).size == RadiusGraph(5.0)(moved_batch).size
     expected_rebuilds = 2 if abs(delta[0] - 3.0) > 0.2 else 1
