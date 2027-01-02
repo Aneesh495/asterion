@@ -23,6 +23,17 @@ class Edges:
 def geometry_edges(batch: Batch, source: torch.Tensor, target: torch.Tensor) -> Edges:
     vector = batch.positions[source] - batch.positions[target]
     distance = torch.linalg.vector_norm(vector, dim=-1)
+    if len(source) and not torch.isfinite(distance).all():
+        if not torch.isfinite(vector).all():
+            raise ContractError("unrepresentable edge geometry")
+        # A norm may overflow its intermediate sum of squares even when
+        # the final distance fits the model dtype. Rescale by an exact
+        # positive per-vector constant, retaining the differentiation path.
+        scale = vector.detach().abs().amax(dim=-1, keepdim=True)
+        scale = torch.where(scale == 0, torch.ones_like(scale), scale)
+        distance = torch.linalg.vector_norm(vector / scale, dim=-1) * scale.squeeze(-1)
+        if not torch.isfinite(distance).all():
+            raise ContractError("unrepresentable edge geometry")
     if len(source) and (distance <= 1e-8).any():
         raise ContractError("zero-distance directed edge")
     return Edges(source, target, vector, distance, batch.graph[target])
