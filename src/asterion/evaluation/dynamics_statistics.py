@@ -98,8 +98,10 @@ def bond_distribution(positions, numbers, bonds):
     for key, pairs in sorted(categories.items()):
         indices = np.asarray(pairs, dtype=int)
         histogram = np.zeros(len(bins) - 1, dtype=np.int64)
-        count, mean, m2, underflow, overflow = 0, 0.0, 0.0, 0, 0
+        count, mean, underflow, overflow = 0, 0.0, 0, 0
         scale = 0.0
+        origin = None
+        spread, residual_mean, m2 = 0.0, 0.0, 0.0
         chunk = max(1, min(128, 262144 // len(pairs)))
         for begin in range(0, len(positions), chunk):
             xyz = positions[begin : begin + chunk]
@@ -110,21 +112,34 @@ def bond_distribution(positions, numbers, bonds):
                 distance = np.hypot.reduce(difference, axis=2).reshape(-1)
             if not np.isfinite(distance).all():
                 raise ContractError("bond distance exceeds finite floating-point range")
-            # Maintain moments in units of the largest distance seen. When
-            # that scale increases, rebase earlier moments before merging.
+            # The physical mean is nonnegative; maintain its own scale.
             new_scale = max(scale, float(distance.max()))
             if new_scale > scale:
-                ratio = scale / new_scale
-                mean *= ratio
-                m2 *= ratio * ratio
+                mean *= scale / new_scale
                 scale = new_scale
             bounded = distance / scale if scale else distance
             local_count, local_mean = len(bounded), float(bounded.mean())
-            local_m2 = float(np.sum((bounded - local_mean) ** 2))
-            delta = local_mean - mean
             combined = count + local_count
+            mean += (local_mean - mean) * (local_count / combined)
+
+            # Center before scaling for variance. Dividing absolute
+            # distances by their peak can erase differences of adjacent
+            # floats. Nonnegative finite distances have finite differences.
+            if origin is None:
+                origin = float(distance[0])
+            residuals = distance - origin
+            new_spread = max(spread, float(np.max(np.abs(residuals))))
+            if new_spread > spread:
+                ratio = spread / new_spread
+                residual_mean *= ratio
+                m2 *= ratio * ratio
+                spread = new_spread
+            centered_scale = residuals / spread if spread else residuals
+            local_residual_mean = float(centered_scale.mean())
+            local_m2 = float(np.sum((centered_scale - local_residual_mean) ** 2))
+            delta = local_residual_mean - residual_mean
             m2 += local_m2 + delta * delta * (count / combined) * local_count
-            mean += delta * (local_count / combined)
+            residual_mean += delta * (local_count / combined)
             count = combined
             histogram += np.histogram(distance, bins)[0]
             underflow += int((distance < bins[0]).sum())
@@ -136,7 +151,7 @@ def bond_distribution(positions, numbers, bonds):
             "underflow": underflow,
             "overflow": overflow,
             "mean_angstrom": scale * mean,
-            "sample_std_angstrom": scale * float(np.sqrt(m2 / (count - 1))) if count > 1 else None,
+            "sample_std_angstrom": spread * float(np.sqrt(m2 / (count - 1))) if count > 1 else None,
         }
     return {"bin_edges_angstrom": bins.tolist(), "species_pairs": result}
 
