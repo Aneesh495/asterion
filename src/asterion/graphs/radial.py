@@ -8,10 +8,14 @@ from asterion.contracts.errors import ContractError
 
 def smooth_cutoff(distance: torch.Tensor, cutoff: float):
     x = (distance / cutoff).clamp(0, 1)
-    # Quintic switch has zero first and second derivatives at both ends.
-    return torch.where(
-        distance < cutoff, 1 - 10 * x**3 + 15 * x**4 - 6 * x**5, torch.zeros_like(distance)
-    )
+    # The expanded quintic loses its positive tail through cancellation.
+    # Near the cutoff, form the residual from the original distances
+    # rather than subtracting a rounded quotient from one.
+    remaining = ((cutoff - distance) / cutoff).clamp(0, 1)
+    inner = 1 - x**3 * (10 - x * (15 - 6 * x))
+    outer = remaining**3 * (1 + x * (3 + 6 * x))
+    envelope = torch.where(x <= 0.5, inner, outer)
+    return torch.where(distance < cutoff, envelope, torch.zeros_like(distance))
 
 
 class RadialBasis(nn.Module):
