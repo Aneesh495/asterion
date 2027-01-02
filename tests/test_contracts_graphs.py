@@ -120,3 +120,39 @@ def test_neighbor_cache_validates_active_cutoff_not_only_buffered_cutoff():
         NeighborCache(-0.1, skin=0.5)
     with pytest.raises(ContractError):
         NeighborCache(0.0, skin=0.5)
+
+
+@pytest.mark.parametrize("dtype,scale", [(torch.float32, 1e20), (torch.float64, 1e200)])
+@pytest.mark.parametrize("cached", [False, True])
+def test_radius_geometry_norm_remains_finite_with_derivatives(dtype, scale, cached):
+    import math
+
+    geometry = Geometry(
+        np.ones(2, dtype=int), np.array([[0.0, 0.0, 0.0], [3 * scale, 4 * scale, 0.0]]), "scale"
+    )
+    batch = collate([geometry], dtype=dtype)
+    batch.positions.requires_grad_(True)
+    graph = NeighborCache(6 * scale, skin=scale) if cached else RadiusGraph(6 * scale)
+    edges = graph(batch)
+    assert edges.size == 2
+    assert edges.distance.dtype == dtype
+    x, y = map(float, batch.positions[1, :2])
+    r = math.hypot(x, y)
+    assert torch.isfinite(edges.distance).all()
+    assert torch.allclose(edges.distance, torch.full_like(edges.distance, r), rtol=2e-6, atol=0)
+    grad = torch.autograd.grad(edges.distance.sum(), batch.positions, create_graph=True)[0]
+    assert float(grad[1, 0].detach()) == pytest.approx(2 * x / r, rel=2e-6)
+    assert float(grad[1, 1].detach()) == pytest.approx(2 * y / r, rel=2e-6)
+    second = torch.autograd.grad(grad[1, 0], batch.positions)[0]
+    assert float(second[1, 0].detach()) == pytest.approx(2 * (y / r) ** 2 / r, rel=3e-5, abs=0)
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_radius_geometry_rejects_unrepresentable_model_distance(cached):
+    geometry = Geometry(
+        np.ones(2, dtype=int), np.array([[0.0, 0.0, 0.0], [3e38, 3e38, 0.0]]), "scale"
+    )
+    batch = collate([geometry], dtype=torch.float32)
+    graph = NeighborCache(6e38, skin=1e38) if cached else RadiusGraph(6e38)
+    with pytest.raises(ContractError, match="unrepresentable edge geometry"):
+        graph(batch)
