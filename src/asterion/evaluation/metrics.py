@@ -1,4 +1,5 @@
 import math
+from fractions import Fraction
 
 import numpy as np
 from scipy.stats import spearmanr
@@ -89,6 +90,45 @@ def prediction_metrics(energy, force, target_energy, target_force, pointers):
     }
 
 
+def _extreme_block_interval(difference, inverse, counts, seed, repetitions):
+    """Accumulate extreme signed block totals without losing small residuals."""
+    grouped = difference[np.argsort(inverse, kind="stable")]
+    offsets = np.concatenate(([0], np.cumsum(counts)))
+    totals = [
+        sum((Fraction(float(value)) for value in grouped[a:b]), Fraction())
+        for a, b in zip(offsets[:-1], offsets[1:])
+    ]
+    rng = np.random.default_rng(seed)
+    samples = []
+    chunk = max(1, 1_000_000 // len(counts))
+    for start in range(0, repetitions, chunk):
+        stop = min(start + chunk, repetitions)
+        indices = rng.integers(0, len(counts), size=(stop - start, len(counts)))
+        for row in indices:
+            numerator = sum((totals[i] for i in row), Fraction())
+            denominator = sum(int(counts[i]) for i in row)
+            samples.append(numerator / denominator)
+    samples.sort()
+
+    def quantile(q):
+        # Interpolate exact finite means; subtracting opposite extreme
+        # floats could overflow even when the interpolated value is finite.
+        rank = (len(samples) - 1) * q
+        lower = rank.numerator // rank.denominator
+        fraction = rank - lower
+        upper = min(lower + 1, len(samples) - 1)
+        return float((1 - fraction) * samples[lower] + fraction * samples[upper])
+
+    return {
+        "mean_improvement": float(sum(totals, Fraction()) / len(difference)),
+        "lower_95": quantile(Fraction(1, 40)),
+        "upper_95": quantile(Fraction(39, 40)),
+        "blocks": len(counts),
+        "repetitions": repetitions,
+        "seed": seed,
+    }
+
+
 def paired_block_interval(first, second, blocks, seed=491, repetitions=2000):
     first, second, blocks = np.asarray(first), np.asarray(second), np.asarray(blocks)
     if first.shape != second.shape or first.shape != blocks.shape or not len(first):
@@ -118,14 +158,15 @@ def paired_block_interval(first, second, blocks, seed=491, repetitions=2000):
         raise ContractError("nonfinite paired residuals")
 
     # A resample can contain every geometry of the largest block B times.
-    # Normalize only when that accumulation could overflow; retain the ordinary
-    # unscaled arithmetic and point estimate for well-scaled inputs.
+    # Use exact binary rational sums when ordinary accumulation could overflow.
+    # A shared normalization factor could erase small, representable residuals
+    # before opposite large terms cancel.
     scale = float(np.max(np.abs(difference)))
     counts = np.bincount(inverse, minlength=len(unique))
     worst_count = int(counts.max()) * len(unique)
-    if scale <= np.finfo(float).max / max(len(difference), worst_count):
-        scale = 1.0
-    unit = difference / scale
+    if scale > np.finfo(float).max / max(len(difference), worst_count):
+        return _extreme_block_interval(difference, inverse, counts, seed, repetitions)
+    unit = difference
     # Within-block differences can have opposite signs. A simple bincount
     # reduction loses small residuals depending on input order. Use accurate
     # floating expansions for the block sums and the resampled signed sums.
@@ -149,9 +190,9 @@ def paired_block_interval(first, second, blocks, seed=491, repetitions=2000):
         samples[start:stop] = sums / counts[indices].sum(1)
     quantiles = np.quantile(samples, [0.025, 0.975])
     return {
-        "mean_improvement": float((math.fsum(unit) / len(unit)) * scale),
-        "lower_95": float(quantiles[0] * scale),
-        "upper_95": float(quantiles[1] * scale),
+        "mean_improvement": float(math.fsum(unit) / len(unit)),
+        "lower_95": float(quantiles[0]),
+        "upper_95": float(quantiles[1]),
         "blocks": len(unique),
         "repetitions": repetitions,
         "seed": seed,
