@@ -156,3 +156,50 @@ def test_radius_geometry_rejects_unrepresentable_model_distance(cached):
     graph = NeighborCache(6e38, skin=1e38) if cached else RadiusGraph(6e38)
     with pytest.raises(ContractError, match="unrepresentable edge geometry"):
         graph(batch)
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.float32, np.float64])
+def test_geometry_collision_check_matches_stored_coordinate_oracle(dtype):
+    import math
+
+    for delta, threshold in [
+        ([1e-4, 0, 0], 1e-8),
+        ([3e-4, 4e-4, 0], 4.9e-4),
+        ([3e-4, 4e-4, 0], 5.1e-4),
+        ([0, 0, 0], 1e-8),
+    ]:
+        positions = np.array([[0, 0, 0], delta], dtype=dtype)
+        geometry = Geometry(np.ones(2, dtype=int), positions, "collision-oracle")
+        distance = math.hypot(*(float(x) for x in positions[1]))
+        if distance < threshold:
+            with pytest.raises(ContractError, match="coincident atoms"):
+                geometry.validate(minimum_distance=threshold)
+        else:
+            assert geometry.validate(minimum_distance=threshold) is geometry
+
+
+@pytest.mark.parametrize(
+    "distance, threshold, rejected",
+    [
+        (1e-200, 0.5e-200, False),
+        (1e-200, 2e-200, True),
+        (1e200, 0.5e200, False),
+        (1e200, 2e200, True),
+    ],
+)
+def test_geometry_collision_check_is_scale_stable(distance, threshold, rejected):
+    geometry = Geometry(
+        np.ones(2, dtype=int), np.array([[0, 0, 0], [distance, 0, 0]]), "scale-collision"
+    )
+    with np.errstate(over="raise", invalid="raise"):
+        if rejected:
+            with pytest.raises(ContractError, match="coincident atoms"):
+                geometry.validate(minimum_distance=threshold)
+        else:
+            assert geometry.validate(minimum_distance=threshold) is geometry
+
+
+@pytest.mark.parametrize("threshold", [float("nan"), float("inf"), -1.0])
+def test_geometry_rejects_invalid_collision_threshold(geometry, threshold):
+    with pytest.raises(ContractError, match="minimum distance"):
+        geometry.validate(minimum_distance=threshold)
