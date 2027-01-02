@@ -466,3 +466,34 @@ def test_temperature_moments_match_exact_retained_samples(values):
 def test_single_and_constant_temperature_moments():
     assert temperature_moments([1e-200]) == (1e-200, None)
     assert temperature_moments([1e200] * 5) == (1e200, 0.0)
+
+
+@pytest.mark.parametrize("scale", [1.0, 1e150, 1e300, 1e-200])
+def test_adjacent_bond_distances_preserve_variation_across_chunks(scale):
+    upper = np.nextafter(scale, np.inf)
+    highest = np.nextafter(upper, np.inf)
+    distances = np.tile([scale, upper, highest], 91)
+    positions = np.zeros((len(distances), 2, 3))
+    positions[:, 1, 0] = distances
+    row = bond_distribution(positions, [6, 6], [(0, 1, scale)])["species_pairs"]["6-6"]
+    exact = [Fraction.from_float(float(value)) for value in distances]
+    mean = sum(exact) / len(exact)
+    variance = sum((value - mean) ** 2 for value in exact) / (len(exact) - 1)
+    from decimal import Decimal, localcontext
+
+    with localcontext() as ctx:
+        ctx.prec = 80
+        expected = float((Decimal(variance.numerator) / Decimal(variance.denominator)).sqrt())
+    assert row["sample_count"] == len(distances)
+    np.testing.assert_allclose(row["sample_std_angstrom"], expected, rtol=2e-14, atol=0)
+
+
+@pytest.mark.parametrize("scale", [1.0, 1e150, 1e-200])
+def test_bond_verifier_rejects_zero_for_adjacent_distances(scale):
+    from asterion.artifacts.dynamics_study import _verify_bond_moments
+
+    next_value = np.nextafter(scale, np.inf)
+    values = np.array([scale, next_value, scale, next_value])
+    row = {"mean_angstrom": scale, "sample_std_angstrom": 0.0}
+    with pytest.raises(IntegrityError, match="false bond-distance variation"):
+        _verify_bond_moments(row, values)
