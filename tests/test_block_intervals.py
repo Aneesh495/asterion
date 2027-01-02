@@ -151,3 +151,32 @@ def test_mixed_integer_float_errors_retain_exact_small_paired_difference():
     result = paired_block_interval(first, second, [0, 1], repetitions=20)
     assert result["mean_improvement"] == 1.0
     assert result["lower_95"] == result["upper_95"] == 1.0
+
+
+@pytest.mark.parametrize("order", [[0, 1, 2, 3], [2, 0, 3, 1], [3, 2, 1, 0]])
+def test_extreme_block_cancellation_preserves_representable_small_means(order):
+    from fractions import Fraction
+
+    first = np.array([1e308, -1e308, 1e-100, 2e-100])
+    blocks = np.array([0, 0, 0, 1])
+    seed, repetitions = 19, 127
+    draws = np.random.default_rng(seed).integers(0, 2, size=(repetitions, 2))
+    exact = []
+    for row in draws:
+        values = np.concatenate([first[blocks == i] for i in row])
+        exact.append(float(sum(map(Fraction, values)) / len(values)))
+    reference = [
+        float(sum(map(Fraction, first)) / len(first)),
+        *np.quantile(exact, [0.025, 0.975]),
+    ]
+    result = paired_block_interval(first[order], np.zeros(4), blocks[order], seed, repetitions)
+    actual = [result["mean_improvement"], result["lower_95"], result["upper_95"]]
+    np.testing.assert_allclose(actual, reference, rtol=1e-14, atol=0.0)
+
+
+def test_extreme_signed_block_quantiles_remain_finite():
+    first = np.array([1e308, 1e308, -1e308, -1e308])
+    result = paired_block_interval(first, np.zeros(4), [0, 0, 1, 1], repetitions=127)
+    assert result["mean_improvement"] == 0.0
+    assert result["lower_95"] == -1e308
+    assert result["upper_95"] == 1e308
