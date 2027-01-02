@@ -48,6 +48,7 @@ def _verify_bond_moments(row, distances):
     else:
         require(row["sample_std_angstrom"] is None, "single bond sample invents variation")
 
+
 def _agree_temperature_moment(actual, expected, message):
     require(
         isinstance(actual, (int, float, np.integer, np.floating))
