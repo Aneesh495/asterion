@@ -178,10 +178,15 @@ def test_geometry_collision_check_matches_stored_coordinate_oracle(dtype):
             assert geometry.validate(minimum_distance=threshold) is geometry
 
 
-@pytest.mark.parametrize("distance, threshold, rejected", [
-    (1e-200, 0.5e-200, False), (1e-200, 2e-200, True),
-    (1e200, 0.5e200, False), (1e200, 2e200, True),
-])
+@pytest.mark.parametrize(
+    "distance, threshold, rejected",
+    [
+        (1e-200, 0.5e-200, False),
+        (1e-200, 2e-200, True),
+        (1e200, 0.5e200, False),
+        (1e200, 2e200, True),
+    ],
+)
 def test_geometry_collision_check_is_scale_stable(distance, threshold, rejected):
     geometry = Geometry(
         np.ones(2, dtype=int), np.array([[0, 0, 0], [distance, 0, 0]]), "scale-collision"
