@@ -82,22 +82,26 @@ Given a finite sequence \(T_i\), the diagnostic uses the centered lag-product me
 
 ### Streaming bond-distance moments
 
-The Cartesian norm uses hypot reduction rather than squaring each
-component in physical units. Each species-pair accumulator keeps a
-running scale s equal to the largest observed distance; its stored mean
-and centered sum of squares are in units of s and s². When the scale grows,
-multiply the retained mean by s_old/s_new and the centered sum by its
-square, then merge the next bounded chunk using the parallel centered
-moment identity. Only the final mean and sample standard deviation are
-converted back to angstroms. Histogram bins count the original distances;
-finite inputs whose true norm exceeds representable range are rejected.
-Working storage remains bounded by the existing chunk and pair limits.
-The regression oracle computes Cartesian distances and sample moments
-using decimal arithmetic on the exact retained binary64 coordinates,
-including three scales across multiple chunks. These finite-path
-statistics do not establish independent frames or equilibrium sampling.
+The Cartesian norm uses hypot reduction rather than squaring components
+in physical units. Each species-pair accumulator maintains a running
+scale for the nonnegative physical mean and a separate anchor equal to
+the first distance for variance. Adjacent distances are subtracted
+before normalization (the subtraction is exact for sufficiently nearby
+binary64 operands). The largest residual magnitude becomes the variance
+scale; rebase the retained residual mean and centered sum of squares
+when that scale increases, then merge the bounded chunk using the
+parallel centered moment identity. Only final quantities are converted
+back to angstroms. Histogram bins count original distances; truly
+out-of-range norms are rejected. Storage remains bounded by the chunk and
+pair limits. The independent rational controls span multiple chunks and
+four scales with adjacent representable distances.
 
-The report verifier independently scales Cartesian vectors before taking their norm and compares the resulting moments in normalized units, allowing only a small floating-point roundoff floor rather than an absolute physical-distance tolerance that would hide false zeros at tiny scales.
+The verifier independently anchors the entire distance sequence at its
+maximum and uses compensated scalar sums for the residual mean and
+centered squares, then compares physical values with relative and
+bounded representational tolerance. It does not allow a peak-relative
+absolute floor to certify false zero variation. These finite-path
+statistics establish neither equilibrium nor independent samples.
 
 
 ### Scale-safe finite temperature report verification
