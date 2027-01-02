@@ -39,6 +39,8 @@ class Geometry:
 
     def validate(self, maximum_atoms: int = 512, minimum_distance: float = 1e-8):
         self.chemistry.validate()
+        if not np.isfinite(minimum_distance) or minimum_distance < 0:
+            raise ContractError("minimum distance must be finite and nonnegative")
         n = len(self.numbers)
         if n == 0 or n > maximum_atoms:
             raise ResourceError(f"atom count {n} outside [1,{maximum_atoms}]")
@@ -52,12 +54,18 @@ class Geometry:
             raise ContractError("geometry identity and angstrom units are required")
         if not set(self.numbers.tolist()) <= set(self.chemistry.elements):
             raise ContractError("unsupported chemistry")
-        for i in range(n):
-            if np.any(
-                np.linalg.norm(self.positions[i + 1 :] - self.positions[i], axis=1)
-                < minimum_distance
-            ):
-                raise ContractError("coincident atoms")
+        # Promote low-precision *stored* coordinates before subtraction.
+        # Chained hypot avoids underflow/overflow from squaring components.
+        # A difference beyond the dtype's finite range cannot be smaller
+        # than a finite threshold, so positive infinity is safe here.
+        coordinates = self.positions.astype(
+            np.result_type(self.positions.dtype, np.float64), copy=False
+        )
+        with np.errstate(over="ignore", under="ignore"):
+            for i in range(n):
+                distance = np.hypot.reduce(coordinates[i + 1 :] - coordinates[i], axis=1)
+                if np.any(distance < minimum_distance):
+                    raise ContractError("coincident atoms")
         return self
 
     def digest(self) -> str:
